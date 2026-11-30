@@ -206,7 +206,7 @@ namespace Fido.Lift
                          $"turn {closed_loop.TurnRateDegS():n2}°/s";
             if (late) logger.LogWarning(msg + $" - not settled after {SettleLateMaxS:n0} s, burning anyway");
             else logger.LogInfo(msg);
-            Fido.KSPService.ThrustAlignment.Log(current_vessel.VesselComponent, logger, "[FinalCircularize] thrust at ignition");
+            Fido.KSPService.Telemetry.RaiseCircIgnited(current_vessel.VesselComponent);
             Enter(ClosedPhase.Burn, now);
         }
 

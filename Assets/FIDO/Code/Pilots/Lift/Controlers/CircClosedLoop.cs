@@ -56,8 +56,6 @@ namespace Fido.Lift
             full_thrust_est = initialThrustKN;
             next_log_ut = 0;
             no_thrust_since = -1;
-            next_fast_log = 0;
-            thrust_measured = false;
             stagings = 0;
             status = "Closed-loop circularisation";
         }
@@ -86,44 +84,6 @@ namespace Fido.Lift
             Steer(dir);
             current_vessel.SetThrottle(0);
             return NoseAngle(dir);
-        }
-
-        // ---- 30 Nov 2026: the nose was 0.1° off at ignition, then 3.5° off and turning ~5°/s 2 s in.
-        // Is that thrust off the centre of mass (same twist every flight, whatever is commanded,
-        // often in yaw) or the steering's pitch change overshot? For the first FastLogS of the burn,
-        // log every FastLogDt: commanded pitch, the nose's pitch and yaw error from the command, and
-        // the turn rate about the pitch / yaw / roll axes (up frame: pitch = about the horizontal
-        // side axis, + nose up; yaw = about local up, + nose to the left of prograde; roll = about
-        // the horizontal prograde axis).
-        public const double FastLogS = 4, FastLogDt = 0.1;
-        double next_fast_log;
-        bool thrust_measured;
-
-        void FastLog(double now, Vector3d dir, float throttle)
-        {
-            if (now < next_fast_log) return;
-            next_fast_log = now + FastLogDt;
-            try
-            {
-                var vehicle = current_vessel.VesselVehicle;
-                var up_coords = vehicle.Up.coordinateSystem;
-                Vector3d up = vehicle.Up.vector.normalized;
-                Vector3d nose = NoseDir();
-                Vector3d fwd = dir - up * Vector3d.Dot(dir, up);
-                fwd = fwd.magnitude > 1e-6 ? fwd.normalized : Vector3d.zero;
-                Vector3d left = Vector3d.Cross(up, fwd).normalized;
-                double Elev(Vector3d v) => Math.Asin(Math.Max(-1, Math.Min(1, Vector3d.Dot(v.normalized, up)))) * 180 / Math.PI;
-                double Az(Vector3d v) => Math.Atan2(Vector3d.Dot(v, left), Vector3d.Dot(v, fwd)) * 180 / Math.PI;
-                double pitch_err = Elev(nose) - Elev(dir);
-                double yaw_err = Az(nose) - Az(dir);
-                Vector3d w = Vector.Reframed(current_vessel.GetAngularSpeed(), up_coords).vector * 180 / Math.PI;
-                // rotation about 'left' moves the nose from fwd toward up -> + pitch up
-                double w_pitch = -Vector3d.Dot(w, left), w_yaw = Vector3d.Dot(w, up), w_roll = Vector3d.Dot(w, fwd);
-                logger.LogInfo($"[Circ] fast +{now - start_ut:n2}s: cmd pitch {pitch_cmd:+0.00;-0.00}°, nose err pitch {pitch_err:+0.00;-0.00}° yaw {yaw_err:+0.00;-0.00}°, " +
-                               $"turn pitch {w_pitch:+0.00;-0.00} yaw {w_yaw:+0.00;-0.00} roll {w_roll:+0.00;-0.00} °/s, throttle {throttle:n2}, " +
-                               $"gimbal {Fido.KSPService.ThrustAlignment.GimbalNow(current_vessel.VesselComponent)}");
-            }
-            catch (Exception e) { logger.LogWarning("[Circ] fast log: " + e.Message); next_fast_log = now + 10; }
         }
 
         /// <summary>How fast the vessel is turning, in degrees per second.</summary>
@@ -170,13 +130,13 @@ namespace Fido.Lift
             if (off > MaxBurnOffDeg) throttle = 0f;
             else if (off > 5) throttle *= (float)Math.Max(0.2, Math.Cos(Math.Min(80, (off - 5) * 3) * Math.PI / 180));
             current_vessel.SetThrottle(throttle);
-            if (now - start_ut <= FastLogS) FastLog(now, dir, throttle);
-            // thrust line vs centre of mass once at full thrust (the ignition one is logged by FinalCircularize)
-            if (!thrust_measured && now - start_ut >= 1.5)
-            {
-                thrust_measured = true;
-                Fido.KSPService.ThrustAlignment.Log(current_vessel.VesselComponent, logger, "[Circ] thrust +1.5s");
-            }
+            // for diagnostic mods (INCO: 0.1 s nose/gimbal log, thrust line vs CoM) - 2026-11-30
+            if (Telemetry.CircListened)
+                Telemetry.RaiseCircTick(new Telemetry.CircSample
+                {
+                    vessel = current_vessel, sinceIgnitionS = now - start_ut, direction = dir,
+                    pitchCmdDeg = pitch_cmd, throttle = throttle,
+                });
 
             // thrust estimate and dry-stage handling
             double thrust = Thrust(vessel);
