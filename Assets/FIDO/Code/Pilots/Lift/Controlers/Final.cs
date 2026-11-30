@@ -113,7 +113,10 @@ namespace Fido.Lift
 
             // closed-loop burn (CircClosedLoop) rather than a node: a node burn aimed at one
             // instant's plan left weak upper stages at Ap 97 / Pe 85 km
-            closed_phase = ClosedPhase.Align;
+            closed_phase = ClosedPhase.Drift;
+            phase_start = now;
+            hold_dir = closed_loop.NoseDir();
+            ready_since = -1;
             ignite_ut = time_to_apoapsis > period / 2 ? now + lead_s : burn_UT - ignite_lead_s;
             closed_loop.Start(FirstStageThrust(current_vessel.VesselComponent));
             logger.LogInfo($"[FinalCircularize] closed loop: ~{deltaV:n0} m/s, burn ~{t_burn:n0} s, ignition in {ignite_ut - now:n0} s");
@@ -147,10 +150,24 @@ namespace Fido.Lift
         }
 
         // ---- closed loop
-        enum ClosedPhase { Align, Warp, Burn }
+        //
+        // Sequence (2026-11-30, the user's order): separate -> DRIFT (hold attitude, engine off, until the
+        // dropped stage is clear) -> ALIGN (turn onto the burn direction and settle) -> WARP (to SettleLeadS
+        // before ignition) -> SETTLE (out of warp, re-settle on the direction) -> BURN. Before this the
+        // vessel turned while the stage was still alongside, moved on at 5° (or 2 s before ignition
+        // whatever the angle), warped on rails where it can't hold attitude, and lit the engine the frame
+        // warp ended: on 26 Nov the user saw the burn start while the upper stage was still turning.
+        enum ClosedPhase { Drift, Align, Warp, Settle, Burn }
         ClosedPhase closed_phase;
         double ignite_ut;
         CircClosedLoop closed_loop;
+        double phase_start, ready_since, next_wait_log;
+        Vector3d hold_dir;
+
+        const double DriftMinS = 5, DriftClearM = 50, DriftMaxS = 30;   // wait for the dropped stage
+        const double SettleLeadS = 10;                                  // leave warp this long before ignition
+        const double ReadyAngleDeg = 2, ReadyRateDegS = 0.5, ReadyHoldS = 1;
+        const double AlignMaxS = 60, SettleLateMaxS = 10;               // then go anyway, with a warning
 
         static double FirstStageThrust(VesselComponent vessel)
         {
@@ -162,19 +179,68 @@ namespace Fido.Lift
             return first?.ThrustVac ?? 0;
         }
 
+        // on the burn direction and not turning, for ReadyHoldS in a row
+        bool Settled(double angle, double now)
+        {
+            bool ok = angle < ReadyAngleDeg && closed_loop.TurnRateDegS() < ReadyRateDegS;
+            if (!ok) { ready_since = -1; return false; }
+            if (ready_since < 0) ready_since = now;
+            return now - ready_since >= ReadyHoldS;
+        }
+
+        void Enter(ClosedPhase phase, double now)
+        {
+            closed_phase = phase;
+            phase_start = now;
+            ready_since = -1;
+        }
+
+        void Ignite(double now, double angle, bool late)
+        {
+            string msg = $"[FinalCircularize] ignition {now - ignite_ut:+0.0;-0.0} s from plan: nose off {angle:n1}°, " +
+                         $"turn {closed_loop.TurnRateDegS():n2}°/s";
+            if (late) logger.LogWarning(msg + $" - not settled after {SettleLateMaxS:n0} s, burning anyway");
+            else logger.LogInfo(msg);
+            Enter(ClosedPhase.Burn, now);
+        }
+
         void UpdateClosed()
         {
             double now = GeneralTools.Current_UT;
             switch (closed_phase)
             {
+                case ClosedPhase.Drift:
+                {
+                    closed_loop.Hold(hold_dir);
+                    double dist = Fido.Lift.Next.DebrisTracker.NearestDistanceM(current_vessel.VesselComponent);
+                    double t = now - phase_start;
+                    status_line = double.IsNaN(dist) ? "Separated - drifting clear"
+                                                     : $"Separated - drifting clear of the stage: {dist:n0} m";
+                    bool clear = double.IsNaN(dist) ? t >= DriftMinS : (t >= DriftMinS && dist >= DriftClearM);
+                    if (clear || t >= DriftMaxS)
+                    {
+                        logger.LogInfo($"[FinalCircularize] drift: {(double.IsNaN(dist) ? "no tracked stage" : $"stage {dist:n0} m away")} " +
+                                       $"after {t:n1} s{(clear ? "" : " (time limit)")} - turning onto the burn, ignition in {ignite_ut - now:n0} s");
+                        Enter(ClosedPhase.Align, now);
+                    }
+                    break;
+                }
                 case ClosedPhase.Align:
                 {
                     double angle = closed_loop.Point(out _);
                     status_line = $"Lining up for circularisation: {angle:n1}°, ignition in {ignite_ut - now:n0} s";
-                    if (angle < 5 || now >= ignite_ut - 2)
+                    bool settled = Settled(angle, now);
+                    if (settled || now - phase_start >= AlignMaxS)
                     {
-                        closed_phase = ClosedPhase.Warp;
-                        warp.Start_Ut(ignite_ut - 2);
+                        if (!settled)
+                            logger.LogWarning($"[FinalCircularize] align: still {angle:n1}° off after {AlignMaxS:n0} s - going on");
+                        logger.LogInfo($"[FinalCircularize] aligned in {now - phase_start:n1} s ({angle:n1}°), ignition in {ignite_ut - now:n0} s");
+                        if (ignite_ut - now > SettleLeadS + 2)
+                        {
+                            Enter(ClosedPhase.Warp, now);
+                            warp.Start_Ut(ignite_ut - SettleLeadS);
+                        }
+                        else Enter(ClosedPhase.Settle, now);
                     }
                     break;
                 }
@@ -182,12 +248,32 @@ namespace Fido.Lift
                     closed_loop.Point(out _);
                     warp.Update();
                     status_line = $"Circularisation in {ignite_ut - now:n0} s";
-                    if (now >= ignite_ut)
+                    if (now >= ignite_ut - SettleLeadS)
                     {
                         TimeWarpTools.SetRateIndex(0, false);
-                        closed_phase = ClosedPhase.Burn;
+                        Enter(ClosedPhase.Settle, now);
                     }
                     break;
+                case ClosedPhase.Settle:
+                {
+                    // out of warp: wait for ignition time AND a settled nose; never burn while turning
+                    if (TimeWarpTools.CurrentRateIndex > 0) TimeWarpTools.SetRateIndex(0, false);
+                    double angle = closed_loop.Point(out _);
+                    bool settled = Settled(angle, now);
+                    status_line = now < ignite_ut ? $"Circularisation in {ignite_ut - now:n0} s - holding {angle:n1}°"
+                                                  : $"Waiting for the nose to settle: {angle:n1}°";
+                    if (now >= ignite_ut)
+                    {
+                        if (settled) Ignite(now, angle, false);
+                        else if (now - ignite_ut >= SettleLateMaxS) Ignite(now, angle, true);
+                        else if (now >= next_wait_log)
+                        {
+                            next_wait_log = now + 2;
+                            logger.LogInfo($"[FinalCircularize] holding ignition: nose off {angle:n1}°, turn {closed_loop.TurnRateDegS():n2}°/s");
+                        }
+                    }
+                    break;
+                }
                 case ClosedPhase.Burn:
                     closed_loop.Update();
                     status_line = closed_loop.status;

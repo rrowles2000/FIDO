@@ -43,6 +43,7 @@ namespace Fido.Lift
         bool started, warp_logged;
         double pitch_cmd = double.NaN;
         public const double PitchRateDegS = 3;
+        public const double MaxBurnOffDeg = 10;
 
         public CircClosedLoop(KSPVessel vessel) { current_vessel = vessel; }
 
@@ -69,6 +70,35 @@ namespace Fido.Lift
             return NoseAngle(dir);
         }
 
+        /// <summary>The nose direction now, in the vehicle's up frame (to hold it while drifting clear).</summary>
+        public Vector3d NoseDir()
+        {
+            var up_coords = current_vessel.VesselVehicle.Up.coordinateSystem;
+            Rotation rot = Rotation.Reframed(current_vessel.GetRotation(), up_coords);
+            return ((Vector3d)(rot.localRotation * Vector3.up)).normalized;
+        }
+
+        /// <summary>Hold a fixed attitude with the engine off (used while the dropped stage drifts away).</summary>
+        public double Hold(Vector3d dir)
+        {
+            Steer(dir);
+            current_vessel.SetThrottle(0);
+            return NoseAngle(dir);
+        }
+
+        /// <summary>How fast the vessel is turning, in degrees per second.</summary>
+        public double TurnRateDegS()
+        {
+            return current_vessel.GetAngularSpeed().vector.magnitude * 180 / Math.PI;
+        }
+
+        /// <summary>Nose angle from the wanted burn direction now, without steering.</summary>
+        public double OffAngle()
+        {
+            Compute(out var dir, out _, out _, out _, out _, out _);
+            return NoseAngle(dir);
+        }
+
         public void Update()
         {
             if (finished) return;
@@ -92,10 +122,13 @@ namespace Fido.Lift
 
             double t_go = a > 0 ? dv_h / a : double.PositiveInfinity;
             float throttle = dv_h <= 0 ? 0f : (float)Mathf.Clamp((float)(t_go / 1.5), 0.05f, 1f);
-            // off the wanted direction: ease the throttle off smoothly (it used to go to 0 above 10°,
-            // which with a lagging nose stalled the burn)
+            // off the wanted direction: ease the throttle off between 5° and 10°, and stop thrusting
+            // above 10° until the nose is back. FinalCircularize now only ignites once the nose is
+            // settled on the direction (2026-11-30: the user saw the burn start while still turning),
+            // so a stall from a lagging nose (why 0 above 10° was dropped before) shouldn't recur.
             double off = NoseAngle(dir);
-            if (off > 5) throttle *= (float)Math.Max(0.2, Math.Cos(Math.Min(80, (off - 5) * 3) * Math.PI / 180));
+            if (off > MaxBurnOffDeg) throttle = 0f;
+            else if (off > 5) throttle *= (float)Math.Max(0.2, Math.Cos(Math.Min(80, (off - 5) * 3) * Math.PI / 180));
             current_vessel.SetThrottle(throttle);
 
             // thrust estimate and dry-stage handling
@@ -124,7 +157,7 @@ namespace Fido.Lift
             {
                 next_log_ut = now + LogPeriodS;
                 logger.LogInfo($"[Circ] +{now - start_ut:n1}s: {dv_h:n1} m/s to circular, v_r {vr:+0.0;-0.0} m/s, pitch {pitch:+0.0;-0.0}°, " +
-                               $"throttle {throttle:n2}, a {a:n2} m/s², Ap {(orbit.Apoapsis - R) / 1000:n1} Pe {(orbit.Periapsis - R) / 1000:n1} km");
+                               $"nose off {off:n1}°, turn {TurnRateDegS():n2}°/s, throttle {throttle:n2}, a {a:n2} m/s², Ap {(orbit.Apoapsis - R) / 1000:n1} Pe {(orbit.Periapsis - R) / 1000:n1} km");
             }
             status = $"Circularising: {dv_h:n1} m/s to go, vertical {vr:+0.0;-0.0} m/s";
 

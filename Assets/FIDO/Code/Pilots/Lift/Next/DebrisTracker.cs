@@ -58,6 +58,34 @@ namespace Fido.Lift.Next
         }
         static float next_poll;
 
+        /// <summary>
+        /// Distance in metres from <paramref name="self"/> to the nearest tracked debris around the same
+        /// body (NaN if none). Positions come from the orbits, so it works on and off rails. Used by
+        /// FinalCircularize to wait for the dropped stage to drift clear before turning and burning.
+        /// </summary>
+        public static double NearestDistanceM(VesselComponent self)
+        {
+            double best = double.NaN;
+            try
+            {
+                var so = self?.Orbit;
+                if (so == null || tracked.Count == 0) return best;
+                double now = GeneralTools.Current_UT;
+                Vector3d r_self = so.GetRelativePositionAtUTZup(now);
+                foreach (var v in GameManager.Instance.Game.SpaceSimulation.UniverseModel.GetAllVessels())
+                {
+                    if (v?.SimulationObject == null || v == self || v.Orbit == null) continue;
+                    if (v.Orbit.referenceBody != so.referenceBody) continue;
+                    string id = v.SimulationObject.GlobalId.ToString();
+                    if (!tracked.Exists(t => t.id == id)) continue;
+                    double d = (v.Orbit.GetRelativePositionAtUTZup(now) - r_self).magnitude;
+                    if (double.IsNaN(best) || d < best) best = d;
+                }
+            }
+            catch (Exception) { }
+            return best;
+        }
+
         public static void Register(VesselComponent v)
         {
             try
