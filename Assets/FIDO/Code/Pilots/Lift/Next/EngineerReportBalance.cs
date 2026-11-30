@@ -31,6 +31,10 @@ namespace Fido.Lift.Next
         static readonly FieldInfo MainAssemblyField = typeof(OABSessionInformation).GetField("mainAssembly", Priv);
 
         static object injected_into;
+        static EngineeringReportFlawItem our_item;
+        static string current_title = "";
+        static float next_row_fix;
+        static bool row_logged;
         static bool failed_logged;
 
         class Checker : EngineeringReportFlawListCheckerBase
@@ -53,7 +57,8 @@ namespace Fido.Lift.Next
                     if (!r.Warn) return new EngineeringReportFlawListCheckResult(false, null);
 
                     Severity = r.Critical ? EngineerReportSeverity.Critical : EngineerReportSeverity.Minimal;
-                    TitleLocalizationTerm = Term(r.Title());
+                    current_title = r.Title();
+                    TitleLocalizationTerm = Term(current_title);
                     SetProperty(TitleField, TitleLocalizationTerm);
                     SetProperty(SeverityField, Severity);
                     return new EngineeringReportFlawListCheckResult(true, r.Worst?.worstPart);
@@ -102,9 +107,55 @@ namespace Fido.Lift.Next
             }
         }
 
+        // 30 Nov: even with the term registered, the row kept the text of the row it was recycled
+        // from ("TWR less than 1"). So the row's title text is also written directly: every 0.5 s,
+        // find the report rows bound to our item and set their text if it differs. The first time,
+        // log what the row holds (components and texts) in case this needs more work.
+        static void FixRows()
+        {
+            if (our_item == null || UnityEngine.Time.unscaledTime < next_row_fix) return;
+            next_row_fix = UnityEngine.Time.unscaledTime + 0.5f;
+            try
+            {
+                foreach (var row in UnityEngine.Object.FindObjectsOfType<ObjectAssemblyUIEngineeringReportFlawItem>())
+                {
+                    if (row == null || !row.isActiveAndEnabled || row.ContextBindRoot == null) continue;
+                    if (!ReferenceEquals(row.ContextBindRoot.Context, our_item.DataContext)) continue;
+                    var texts = row.GetComponentsInChildren<TMPro.TMP_Text>(true);
+                    if (!row_logged)
+                    {
+                        row_logged = true;
+                        var comps = new List<string>();
+                        foreach (var c in row.GetComponentsInChildren<UnityEngine.Component>(true))
+                            if (c != null) comps.Add(c.GetType().Name);
+                        var tx = new List<string>();
+                        foreach (var t in texts) tx.Add($"'{t.text}'");
+                        string tr = "?";
+                        try { tr = I2.Loc.LocalizationManager.GetTranslation(our_item.TitleLocalizationTerm) ?? "null"; } catch (Exception e) { tr = "error " + e.Message; }
+                        logger.LogInfo($"[VAB] report row: texts {string.Join(", ", tx)} | translation of our term: '{tr}' | components: {string.Join(", ", comps)}");
+                    }
+                    if (string.IsNullOrEmpty(current_title)) continue;
+                    // the title is the text box the height handler sizes; else the first text
+                    TMPro.TMP_Text title = row.TitleTextHeightHandler != null ? row.TitleTextHeightHandler.GetComponentInChildren<TMPro.TMP_Text>(true) : null;
+                    if (title == null && texts.Length > 0) title = texts[0];
+                    if (title == null || title.text == current_title) continue;
+                    // stop I2 putting the old text back
+                    foreach (var loc in title.GetComponents<I2.Loc.Localize>()) loc.enabled = false;
+                    title.text = current_title;
+                    try { row.TitleTextHeightHandler?.AlignTextBoxHeight(); } catch (Exception) { }
+                }
+            }
+            catch (Exception e)
+            {
+                if (!row_logged) logger.LogWarning("[VAB] report row fix failed: " + e.Message);
+                row_logged = true;
+            }
+        }
+
         /// <summary>Called while in the VAB: appends the balance item once per Engineer's Report.</summary>
         public static void Update()
         {
+            FixRows();
             try
             {
                 var stats = GameManager.Instance?.Game?.OAB?.Current?.Stats;
@@ -121,6 +172,7 @@ namespace Fido.Lift.Next
                 };
                 var item = new EngineeringReportFlawItem(checker);
                 checker.item = item;
+                our_item = item;
                 list.Add(item);
                 injected_into = report;
                 logger.LogInfo("[VAB] balance check added to the Engineer's Report");
