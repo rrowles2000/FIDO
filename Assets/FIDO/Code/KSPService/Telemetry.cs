@@ -14,6 +14,9 @@ namespace Fido.KSPService
     ///                             it ends (complete, overshoot, flameout, ...)
     ///   CircIgnited / CircTick    the lift's closed-loop circularisation: at ignition, and every
     ///                             frame of the burn with what it is steering to
+    ///   LiftTick                  once a second while the lift runs after the ascent (INCO writes
+    ///                             the "[Lift] TLM" line the live view reads)
+    ///   DebrisReleased            each stage a lift flight drops (INCO follows it until it's gone)
     /// </summary>
     public static class Telemetry
     {
@@ -38,7 +41,16 @@ namespace Fido.KSPService
             public float throttle;
         }
 
+        public class LiftSample
+        {
+            public KSPVessel vessel;
+            public double sinceLaunchS;      // T+ (0 if the launch time isn't known)
+            public string status = "";       // the lift's phase (Coasting, Stage1Burn, Circularize, ...)
+        }
+
         public static event Action<Burn> BurnIgnited, BurnEnded;
+        public static event Action<LiftSample> LiftTick;        // once a second while the lift runs, after the ascent
+        public static event Action<VesselComponent> DebrisReleased; // each stage a lift flight drops
         public static event Action<VesselComponent> CircIgnited;
         public static event Action<CircSample> CircTick;
 
@@ -48,6 +60,9 @@ namespace Fido.KSPService
         public static void RaiseBurnEnded(Burn b) => Raise(BurnEnded, b);
         public static void RaiseCircIgnited(VesselComponent v) => Raise(CircIgnited, v);
         public static bool CircListened => CircTick != null;
+        public static bool LiftListened => LiftTick != null;
+        public static void RaiseLiftTick(LiftSample s) => Raise(LiftTick, s);
+        public static void RaiseDebrisReleased(VesselComponent v) => Raise(DebrisReleased, v);
         public static void RaiseCircTick(CircSample s) => Raise(CircTick, s);
 
         static void Raise<T>(Action<T> handlers, T arg)

@@ -283,7 +283,7 @@ namespace Fido
 
             // VAB craft model for the Mission planner and the MER mod (the VAB checks moved to MER, 2026-11-30)
             Fido.Lift.Next.VabCraft.Update();
-            Fido.Lift.Next.DebrisTracker.Update();
+            // (following dropped stages until they are gone moved to the INCO mod, 2026-11-30)
 
             /* TODO: Other mods interfacing
             if (FidoOtherModsInterface.instance == null)

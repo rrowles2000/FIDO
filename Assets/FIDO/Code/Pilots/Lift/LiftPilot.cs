@@ -212,28 +212,23 @@ namespace Fido.Lift
 
         public WarpTo warp_to = new WarpTo();
 
-        // [Lift] TLM once a second (real time) after the ascent has handed over, for the live view
-        // (tools/liveview): the ascent logs its own [Next] T+ line, the coast logged nothing at all.
+        // Once a second (real time) after the ascent has handed over: a LiftTick for the INCO mod,
+        // which writes the "[Lift] TLM" line the live view reads (moved to INCO 2026-11-30; the
+        // ascent logs its own [Next] T+ line).
         float next_tlm;
 
         void LogTelemetry()
         {
             if (status == LiftStatus.Ascent || UnityEngine.Time.unscaledTime < next_tlm) return;
             next_tlm = UnityEngine.Time.unscaledTime + 1f;
-            try
+            if (!Telemetry.LiftListened) return;
+            double launch = ascent_next?.LaunchUT ?? -1;
+            Telemetry.RaiseLiftTick(new Telemetry.LiftSample
             {
-                var v = current_vessel?.VesselComponent;
-                var o = v?.Orbit;
-                if (o == null) return;
-                double R = o.referenceBody.radius;
-                double launch = ascent_next?.LaunchUT ?? -1;
-                double t = launch >= 0 ? GeneralTools.Current_UT - launch : 0;
-                double speed = v.OrbitalSpeed;
-                logger.LogInfo($"[Lift] TLM T+{t:0.0} {status} alt {v.AltitudeFromSeaLevel / 1000:0.00} km, v {speed:0} m/s orbital, " +
-                               $"Ap {(o.Apoapsis - R) / 1000:0.0} Pe {(o.Periapsis - R) / 1000:0.0} km, mass {v.totalMass:0.00} t, " +
-                               $"throttle {current_vessel.GetThrottle():0.00}, warp {TimeWarpTools.CurrentRateIndex}");
-            }
-            catch (System.Exception) { }
+                vessel = current_vessel,
+                sinceLaunchS = launch >= 0 ? GeneralTools.Current_UT - launch : 0,
+                status = status.ToString(),
+            });
         }
 
 
