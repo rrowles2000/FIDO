@@ -164,6 +164,10 @@ namespace Fido.Lift
             // settled on the direction (2026-11-30: the user saw the burn start while still turning),
             // so a stall from a lagging nose (why 0 above 10° was dropped before) shouldn't recur.
             double off = NoseAngle(dir);
+            // ramp up over the first IgnitionRampS (30 Nov: going straight to 100% twisted the upper
+            // stage 2.7° off in pitch AND yaw in 1.7 s - a thrust torque the gimbal/SAS caught late)
+            double since = now - start_ut;
+            if (since < Fido.Node.BurnManeuver.IgnitionRampS) throttle = Mathf.Min(throttle, (float)Math.Max(0.05, since / Fido.Node.BurnManeuver.IgnitionRampS));
             if (off > MaxBurnOffDeg) throttle = 0f;
             else if (off > 5) throttle *= (float)Math.Max(0.2, Math.Cos(Math.Min(80, (off - 5) * 3) * Math.PI / 180));
             current_vessel.SetThrottle(throttle);

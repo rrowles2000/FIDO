@@ -82,6 +82,7 @@ namespace Fido.Node
         // why the last burn ended ("complete", "overshoot", "solver NaN", "flameout") - the Mission
         // Execute-node step reads it with remaining_dv (C-4)
         public string end_reason = "";
+        public const double IgnitionRampS = 1.5;
         const double FlameoutGraceS = 2;    // after ignition, for the engines to spool up
         const double FlameoutHoldS = 0.5;   // no thrust for this long = flamed out
         const float FlameoutMinThrottle = 0.05f;
@@ -316,6 +317,35 @@ namespace Fido.Node
         OrbitSnap planned_orbit;
 
         string planned_source = "?";
+        OrbitSnap game_predicted;
+
+        // FIDO's own planned orbit (30 Nov 2026): the node's Δv added at once to our own state at the
+        // node time - the orbit the node was designed for. The game's figures (ManeuverTrajectory,
+        // GetVelocityAfterFirstManeuver = its post-maneuver orbit at that orbit's StartUT) are its
+        // prediction of the FINISHED finite burn held in a fixed direction: for the stage-1 burn it
+        // said Ap 95.5 / Pe 42.8 km when the node was built for Pe 55 and the flight got 85.6 / 53.3,
+        // so the Pe gap measured against it (-9.3 m/s) meant nothing. BurnVector is (radial-out,
+        // normal, prograde) at the node; normal taken as r x v here (sign unverified - only matters
+        // for nodes with a normal part, check inc against the game's on one).
+        OrbitSnap OwnPlanned()
+        {
+            try
+            {
+                if (maneuver == null) return null;
+                var orbit = current_vessel.VesselComponent.Orbit;
+                var body = orbit.referenceBody;
+                double t = maneuver.Time;
+                Vector3d r = orbit.GetRelativePositionAtUTZup(t);
+                Vector3d v = orbit.GetOrbitalVelocityAtUTZup(t);
+                Vector3d pro = v.normalized;
+                Vector3d nrm = Vector3d.Cross(r, v).normalized;
+                Vector3d rad = (r - pro * Vector3d.Dot(r, pro)).normalized;
+                var bv = maneuver.BurnVector;
+                Vector3d v_after = v + rad * bv.x + nrm * bv.y + pro * bv.z;
+                return OrbitSnap.FromState(body.bodyName, body.radius, r, v_after, body.gravParameter);
+            }
+            catch (Exception e) { logger.LogWarning("[Burn] own planned orbit: " + e.Message); return null; }
+        }
 
         // The game's planned orbit after the node, read at ignition. 30 Nov 2026: the first flight
         // with this line logged "planned ?" - nothing usable came from ManeuverTrajectory. Now tries,
@@ -414,7 +444,8 @@ namespace Fido.Node
                   (double.IsNaN(gap) ? "" : $", Pe gap = {gap:+0.0;-0.0} m/s at Ap")
                 : "";
             logger.LogInfo($"[Burn] orbit result ({reason}, node Δv {maneuver?.BurnRequiredDV ?? double.NaN:n1} m/s, count said {remaining_dv:n1} left, solver {solver_remaining:n1}): " +
-                           $"planned ({planned_source}) {planned_orbit?.ToString() ?? "?"} | actual {act?.ToString() ?? "?"}{diff}");
+                           $"planned ({planned_source}) {planned_orbit?.ToString() ?? "?"}" +
+                           (game_predicted != null ? $"; game's finite-burn prediction Ap {game_predicted.ap_km:n1} Pe {game_predicted.pe_km:n1} km" : "") + $" | actual {act?.ToString() ?? "?"}{diff}");
         }
 
         Vector3d initial_dir = Vector3d.zero;
@@ -487,7 +518,10 @@ namespace Fido.Node
                     LogBurn($"ignition (node Δv {maneuver.BurnRequiredDV:n1} m/s, FIDO burn time {OwnBurnTime():n1} s, game's {maneuver.BurnDuration:n1} s" +
                             $"{(owning ? "" : ", solver burn")})");
                     log_geometry_at_ignition = true;
-                    planned_orbit = PlannedAfterNode();
+                    game_predicted = PlannedAfterNode();
+                    planned_orbit = OwnPlanned();
+                    if (planned_orbit != null) planned_source = "FIDO, instant burn";
+                    else { planned_orbit = game_predicted; game_predicted = null; }
 
                     if (BurnManeuverSettings.rotate_during_burn.V)
                         SASTool.setAutoPilot(AutopilotMode.Maneuver);
@@ -624,6 +658,10 @@ namespace Fido.Node
                 else
                 {
                     compute_throttle();
+                    // ramp up over IgnitionRampS: on 30 Nov the upper stage was twisted 2.7° off in
+                    // pitch and yaw within 1.7 s of going straight to full throttle (gimbal/SAS too slow)
+                    double since = now_ut - ignition_ut;
+                    if (since < IgnitionRampS) needed_throttle = Mathf.Min(needed_throttle, (float)System.Math.Max(0.05, since / IgnitionRampS));
                     set_throttle(needed_throttle);
                     status_line = $"{remaining_dv:n2} m/s remaining";
                     if (now_ut >= next_log_ut)
