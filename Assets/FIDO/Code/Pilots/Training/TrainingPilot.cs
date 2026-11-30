@@ -217,7 +217,24 @@ namespace Fido.Training
                     if (vessel == null || !vessel.Landed) { phase_time = Time.unscaledTime; return; }
                     SetStatus($"Flight {done + 1} of {target}: settling on the pad", true);
                     if (t < PadSettleSeconds) return;
-                    if (unload_on_revert.V && !unloaded_this_revert) { BeginUnload(before_revert: false); return; }
+                    if (unload_on_revert.V && !unloaded_this_revert)
+                    {
+                        // the Kaizen mod unloads after every revert (2026-11-30): wait for it instead
+                        bool kaizen_saw = Kaizen(out bool busy, out int reverts) && reverts != kaizen_reverts_before;
+                        if (!kaizen_saw && kaizen_active != null && t < PadSettleSeconds + 3) return; // its message may come late
+                        if (kaizen_saw)
+                        {
+                            if (busy && t < PadSettleSeconds + UnloadTimeoutSeconds)
+                            {
+                                SetStatus($"Flight {done + 1} of {target}: waiting for Kaizen's unload", true);
+                                return;
+                            }
+                            if (!kaizen_logged) logger.LogInfo("[Training] Kaizen unloads unused assets after reverts - FIDO's own unload skipped");
+                            kaizen_logged = true;
+                            unloaded_this_revert = true;
+                        }
+                        else { BeginUnload(before_revert: false); return; }
+                    }
                     StartFlight();
                     break;
                 }
@@ -232,9 +249,43 @@ namespace Fido.Training
 
         void DoRevert()
         {
+            Kaizen(out _, out kaizen_reverts_before);
             if (!Revert()) { Stop("Revert failed - stopped"); return; }
             phase = Phase.Reverting;
             phase_time = Time.unscaledTime;
+        }
+
+        // The Kaizen mod (game fixes) unloads unused assets after every revert; found by reflection so
+        // neither mod needs the other. True if it's installed with that fix on; busy = still unloading.
+        static System.Reflection.PropertyInfo kaizen_active, kaizen_busy, kaizen_reverts;
+        static bool kaizen_looked, kaizen_logged;
+        int kaizen_reverts_before = -1;
+
+        static bool Kaizen(out bool busy, out int reverts)
+        {
+            busy = false;
+            reverts = -1;
+            if (!kaizen_looked)
+            {
+                kaizen_looked = true;
+                foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    var type = asm.GetType("Kaizen.RevertUnload", false);
+                    if (type == null) continue;
+                    kaizen_active = type.GetProperty("Active", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    kaizen_busy = type.GetProperty("Busy", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    kaizen_reverts = type.GetProperty("Reverts", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    break;
+                }
+            }
+            try
+            {
+                if (kaizen_active == null || !(bool)kaizen_active.GetValue(null)) return false;
+                busy = kaizen_busy != null && (bool)kaizen_busy.GetValue(null);
+                reverts = kaizen_reverts != null ? (int)kaizen_reverts.GetValue(null) : -1;
+                return true;
+            }
+            catch (System.Exception) { return false; }
         }
 
         // true once the running unload has finished (or timed out) and been logged
