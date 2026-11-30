@@ -53,7 +53,7 @@ namespace Fido.Lift.Next
                     if (!r.Warn) return new EngineeringReportFlawListCheckResult(false, null);
 
                     Severity = r.Critical ? EngineerReportSeverity.Critical : EngineerReportSeverity.Minimal;
-                    TitleLocalizationTerm = r.Title();
+                    TitleLocalizationTerm = Term(r.Title());
                     SetProperty(TitleField, TitleLocalizationTerm);
                     SetProperty(SeverityField, Severity);
                     return new EngineeringReportFlawListCheckResult(true, r.Worst?.worstPart);
@@ -76,6 +76,32 @@ namespace Fido.Lift.Next
             }
         }
 
+        // The report row shows its title through I2 localisation: the title is a TERM, and an
+        // unknown term draws as an empty line (30 Nov: the check ran and was active, but nothing
+        // showed). So each title text is registered as a term whose translation, in every
+        // language, is the text itself.
+        static string Term(string text)
+        {
+            string key = "FIDO/EngineerReport/" + text;
+            try
+            {
+                if (I2.Loc.LocalizationManager.GetTermData(key) != null) return key;
+                var sources = I2.Loc.LocalizationManager.Sources;
+                if (sources == null || sources.Count == 0) return text;
+                var src = sources[0];
+                var td = src.AddTerm(key);
+                int n = src.mLanguages?.Count ?? 0;
+                for (int i = 0; i < n; i++) td.SetTranslation(i, text);
+                src.UpdateDictionary(true);
+                return key;
+            }
+            catch (Exception e)
+            {
+                logger.LogWarning("[VAB] could not register the report text: " + e.Message);
+                return text;
+            }
+        }
+
         /// <summary>Called while in the VAB: appends the balance item once per Engineer's Report.</summary>
         public static void Update()
         {
@@ -89,7 +115,7 @@ namespace Fido.Lift.Next
 
                 var checker = new Checker
                 {
-                    TitleLocalizationTerm = "Off balance: CoM off the thrust line",
+                    TitleLocalizationTerm = Term("Off balance: CoM off the thrust line"),
                     Severity = EngineerReportSeverity.Minimal,
                     FlawCategory = PartCategories.none,
                 };
