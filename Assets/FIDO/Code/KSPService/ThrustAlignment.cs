@@ -25,6 +25,32 @@ namespace Fido.KSPService
     /// </summary>
     public static class ThrustAlignment
     {
+        /// <summary>Gimbal actuation of the lit engines, "(x, y, z)" each (for the 0.1 s burn log).</summary>
+        public static string GimbalNow(VesselComponent vessel)
+        {
+            try
+            {
+                var vb = vessel?.SimulationObject?.objVesselBehavior;
+                var engines = vessel?.VesselDeltaV?.EngineInfo;
+                if (vb == null || engines == null) return "?";
+                var parts = new List<string>();
+                foreach (var e in engines)
+                {
+                    if (e?.Engine == null || !e.Engine.EngineIgnited || e.Part == null) continue;
+                    string id = e.Part.GlobalId.ToString();
+                    foreach (var b in vb.parts)
+                    {
+                        if (b == null || b.Guid.ToString() != id) continue;
+                        var g = b.GetComponentInChildren<Module_Gimbal>();
+                        if (g != null) { var a = g.GimbalActuation; parts.Add($"({a.x:+0.000;-0.000}, {a.y:+0.000;-0.000}, {a.z:+0.000;-0.000})"); }
+                        break;
+                    }
+                }
+                return parts.Count == 0 ? "none" : string.Join(" ", parts);
+            }
+            catch (Exception) { return "?"; }
+        }
+
         public static void Log(VesselComponent vessel, ILogger logger, string tag)
         {
             try
@@ -51,14 +77,33 @@ namespace Fido.KSPService
                 }
                 Vector3d com_own = mass > 0 ? sum / mass : com_game;
 
+                // 30 Nov: the game's CoM via PositionToPhysics came out 1.15 m off the engine axis -
+                // impossible for the ~2.5°/s² twist seen (that offset at 60 kN would be ~100x more),
+                // so it isn't in the same frame as the Unity transforms. Use the Unity rigidbodies'
+                // centres of mass instead - the same space as the thrustTransform.
+                Vector3d rb_sum = Vector3d.zero;
+                double rb_mass = 0;
+                foreach (var b in vb.parts)
+                {
+                    var rb = b?.GetComponent<Rigidbody>();
+                    if (rb == null || rb.mass <= 0) continue;
+                    rb_sum += (Vector3d)rb.worldCenterOfMass * rb.mass;
+                    rb_mass += rb.mass;
+                }
+                bool have_rb = rb_mass > 0;
+                Vector3d com = have_rb ? rb_sum / rb_mass : com_game;
+
                 Vector3 nose = control.up.normalized, right = control.right.normalized, fwd = control.forward.normalized;
                 double Mm(Vector3d v, Vector3 axis) => Vector3d.Dot(v, (Vector3d)axis) * 1000;
                 double Deg(Vector3 f, Vector3 axis) => Math.Asin(Mathf.Clamp(Vector3.Dot(f, axis), -1, 1)) * 180 / Math.PI;
 
                 Vector3d dcom = com_own - com_game;
+                Vector3d dgame = com_game - com;
                 var lines = new List<string>
                 {
-                    $"CoM own - game: right {Mm(dcom, right):+0;-0} fwd {Mm(dcom, fwd):+0;-0} up {Mm(dcom, nose):+0;-0} mm, mass {mass:n2} t"
+                    have_rb ? $"CoM from {rb_mass:n2} t of Unity rigidbodies; game CoM is right {Mm(dgame, right):+0;-0} fwd {Mm(dgame, fwd):+0;-0} up {Mm(dgame, nose):+0;-0} mm from it"
+                            : "no Unity rigidbodies - using the game's CoM",
+                    $"part-CoM sum - game: right {Mm(dcom, right):+0;-0} fwd {Mm(dcom, fwd):+0;-0} up {Mm(dcom, nose):+0;-0} mm, mass {mass:n2} t"
                 };
 
                 var engines = vessel.VesselDeltaV?.EngineInfo;
@@ -89,7 +134,7 @@ namespace Fido.KSPService
                         Vector3 game_dir = e.Engine.ThrustDirRelativePartWorldSpace;
                         double game_angle = game_dir.sqrMagnitude > 1e-6 ? Vector3.Angle(game_dir, nose) : double.NaN;
 
-                        Vector3d rel = com_game - (Vector3d)pos;
+                        Vector3d rel = com - (Vector3d)pos;
                         Vector3d f = (Vector3d)force;
                         Vector3d miss = rel - f * Vector3d.Dot(rel, f);
                         double thrust = e.Engine.FinalThrustValue;

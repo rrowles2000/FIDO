@@ -120,7 +120,8 @@ namespace Fido.Lift
                 // rotation about 'left' moves the nose from fwd toward up -> + pitch up
                 double w_pitch = -Vector3d.Dot(w, left), w_yaw = Vector3d.Dot(w, up), w_roll = Vector3d.Dot(w, fwd);
                 logger.LogInfo($"[Circ] fast +{now - start_ut:n2}s: cmd pitch {pitch_cmd:+0.00;-0.00}°, nose err pitch {pitch_err:+0.00;-0.00}° yaw {yaw_err:+0.00;-0.00}°, " +
-                               $"turn pitch {w_pitch:+0.00;-0.00} yaw {w_yaw:+0.00;-0.00} roll {w_roll:+0.00;-0.00} °/s, throttle {throttle:n2}");
+                               $"turn pitch {w_pitch:+0.00;-0.00} yaw {w_yaw:+0.00;-0.00} roll {w_roll:+0.00;-0.00} °/s, throttle {throttle:n2}, " +
+                               $"gimbal {Fido.KSPService.ThrustAlignment.GimbalNow(current_vessel.VesselComponent)}");
             }
             catch (Exception e) { logger.LogWarning("[Circ] fast log: " + e.Message); next_fast_log = now + 10; }
         }
