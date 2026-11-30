@@ -116,6 +116,8 @@ namespace Fido.Lift
             closed_phase = ClosedPhase.Drift;
             phase_start = now;
             hold_dir = closed_loop.NoseDir();
+            last_dist = double.NaN;
+            next_dist_log = 0;
             ready_since = -1;
             ignite_ut = time_to_apoapsis > period / 2 ? now + lead_s : burn_UT - ignite_lead_s;
             closed_loop.Start(FirstStageThrust(current_vessel.VesselComponent));
@@ -164,7 +166,10 @@ namespace Fido.Lift
         double phase_start, ready_since, next_wait_log;
         Vector3d hold_dir;
 
-        const double DriftMinS = 5, DriftClearM = 50, DriftMaxS = 30;   // wait for the dropped stage
+        // wait for the dropped stage: at least DriftMinS, then clear once DriftClearM away and still
+        // opening. 30 Nov: separation only gave ~0.5 m/s - 14 m after 30 s - so 50 m never came.
+        const double DriftMinS = 5, DriftClearM = 15, DriftMaxS = 30;
+        double last_dist = double.NaN, next_dist_log;
         const double SettleLeadS = 10;                                  // leave warp this long before ignition
         const double ReadyAngleDeg = 2, ReadyRateDegS = 0.5, ReadyHoldS = 1;
         const double AlignMaxS = 60, SettleLateMaxS = 10;               // then go anyway, with a warning
@@ -216,7 +221,14 @@ namespace Fido.Lift
                     double t = now - phase_start;
                     status_line = double.IsNaN(dist) ? "Separated - drifting clear"
                                                      : $"Separated - drifting clear of the stage: {dist:n0} m";
-                    bool clear = double.IsNaN(dist) ? t >= DriftMinS : (t >= DriftMinS && dist >= DriftClearM);
+                    bool opening = !double.IsNaN(last_dist) && dist > last_dist;
+                    if (!double.IsNaN(dist)) last_dist = dist;
+                    if (now >= next_dist_log)
+                    {
+                        next_dist_log = now + 3;
+                        logger.LogInfo($"[FinalCircularize] drift +{t:n1}s: stage {(double.IsNaN(dist) ? "?" : $"{dist:n1} m")}{(opening ? ", opening" : "")}");
+                    }
+                    bool clear = double.IsNaN(dist) ? t >= DriftMinS : (t >= DriftMinS && dist >= DriftClearM && opening);
                     if (clear || t >= DriftMaxS)
                     {
                         logger.LogInfo($"[FinalCircularize] drift: {(double.IsNaN(dist) ? "no tracked stage" : $"stage {dist:n0} m away")} " +

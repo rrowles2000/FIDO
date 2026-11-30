@@ -285,6 +285,27 @@ namespace Fido.Node
                 return snap;
             }
 
+            /// <summary>Two-body orbit from a state vector (Zup frame of the body): the impulsive
+            /// approximation of the node, used when the game's planned patches can't be read.</summary>
+            public static OrbitSnap FromState(string body, double radius, Vector3d r, Vector3d v, double mu)
+            {
+                double rm = r.magnitude, v2 = v.sqrMagnitude;
+                double energy = v2 / 2 - mu / rm;
+                Vector3d h = Vector3d.Cross(r, v);
+                double e = System.Math.Sqrt(System.Math.Max(0, 1 + 2 * energy * h.sqrMagnitude / (mu * mu)));
+                double p = h.sqrMagnitude / mu;
+                double rp = p / (1 + e);
+                double ra = e < 1 ? p / (1 - e) : double.PositiveInfinity;
+                return new OrbitSnap
+                {
+                    body = body,
+                    pe_km = (rp - radius) / 1000,
+                    ap_km = e < 1 ? (ra - radius) / 1000 : double.PositiveInfinity,
+                    ecc = e,
+                    inc = System.Math.Acos(System.Math.Max(-1, System.Math.Min(1, h.z / h.magnitude))) * 180 / System.Math.PI,
+                };
+            }
+
             static string Km(double km) => double.IsPositiveInfinity(km) ? "escape" : double.IsNaN(km) ? "?" : $"{km:n1}";
 
             public override string ToString() =>
@@ -294,13 +315,47 @@ namespace Fido.Node
 
         OrbitSnap planned_orbit;
 
+        string planned_source = "?";
+
+        // The game's planned orbit after the node, read at ignition. 30 Nov 2026: the first flight
+        // with this line logged "planned ?" - nothing usable came from ManeuverTrajectory. Now tries,
+        // in order: the active conic patches of ManeuverTrajectory that start after the burn begins,
+        // the node's own ManeuverTrajectoryPatch, then the impulsive orbit from the solver's
+        // after-node velocity (what the burn steers to). Logs what the trajectory held if 1 fails.
         OrbitSnap PlannedAfterNode()
         {
+            if (maneuver == null) return null;
+            double from_ut = maneuver.Time - System.Math.Max(5, maneuver.BurnDuration);
             try
             {
-                var trajectory = current_vessel?.VesselComponent?.Orbiter?.ManeuverPlanSolver?.ManeuverTrajectory;
-                if (trajectory == null || maneuver == null) return null;
-                return OrbitSnap.From(trajectory.OfType<PatchedConicsOrbit>().Where(p => p.StartUT >= maneuver.Time - 5));
+                var solver = current_vessel?.VesselComponent?.Orbiter?.ManeuverPlanSolver;
+                var trajectory = solver?.ManeuverTrajectory;
+                var conics = trajectory?.OfType<PatchedConicsOrbit>().Where(p => p.ActivePatch && p.StartUT >= from_ut).ToList();
+                if (conics != null && conics.Count > 0)
+                {
+                    planned_source = "game trajectory";
+                    return OrbitSnap.From(conics);
+                }
+                string diag = trajectory == null ? "null" :
+                    $"{trajectory.Count} patch(es): " + string.Join("; ", trajectory.Select(p =>
+                        p is PatchedConicsOrbit c ? $"conic {(c.ActivePatch ? "active" : "inactive")} start {c.StartUT - maneuver.Time:+0.0;-0.0}s"
+                                                  : p?.GetType().Name ?? "null"));
+                logger.LogInfo($"[Burn] planned orbit: no active conic after the node in the game's trajectory ({diag})");
+
+                var patch = maneuver.ManeuverTrajectoryPatch;
+                if (patch != null && patch.StartUT >= from_ut)
+                {
+                    planned_source = "node patch";
+                    return OrbitSnap.From(new[] { patch });
+                }
+
+                Vector after = solver.GetVelocityAfterFirstManeuver(out double ut);
+                var orbit = current_vessel.VesselComponent.Orbit;
+                var body = orbit.referenceBody;
+                Vector3d r = orbit.GetRelativePositionAtUTZup(ut);
+                planned_source = "impulsive node";
+                var snap = OrbitSnap.FromState(body.bodyName, body.radius, r, after.vector, body.gravParameter);
+                return snap;
             }
             catch (Exception e) { logger.LogWarning("[Burn] reading the planned orbit: " + e.Message); return null; }
         }
@@ -319,7 +374,8 @@ namespace Fido.Node
                 // trajectory only adds the encounter
                 var live = vc?.Orbit == null ? null : OrbitSnap.From(new[] { vc.Orbit });
                 if (live == null) return snap;
-                if (snap != null)
+                // (30 Nov: a trajectory patch around the same body was reported as an encounter)
+                if (snap != null && snap.enc_body != null && snap.enc_body != live.body)
                 {
                     live.enc_body = snap.enc_body;
                     live.enc_pe_km = snap.enc_pe_km;
@@ -358,7 +414,7 @@ namespace Fido.Node
                   (double.IsNaN(gap) ? "" : $", Pe gap = {gap:+0.0;-0.0} m/s at Ap")
                 : "";
             logger.LogInfo($"[Burn] orbit result ({reason}, node Δv {maneuver?.BurnRequiredDV ?? double.NaN:n1} m/s, count said {remaining_dv:n1} left, solver {solver_remaining:n1}): " +
-                           $"planned {planned_orbit?.ToString() ?? "?"} | actual {act?.ToString() ?? "?"}{diff}");
+                           $"planned ({planned_source}) {planned_orbit?.ToString() ?? "?"} | actual {act?.ToString() ?? "?"}{diff}");
         }
 
         Vector3d initial_dir = Vector3d.zero;
