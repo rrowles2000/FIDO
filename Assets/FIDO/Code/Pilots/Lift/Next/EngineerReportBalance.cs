@@ -35,6 +35,8 @@ namespace Fido.Lift.Next
         static string current_title = "";
         static float next_row_fix;
         static bool row_logged;
+        static int rows_seen_logged;
+        static readonly FieldInfo RowPartField = typeof(ObjectAssemblyUIEngineeringReportFlawItem).GetField("_flawedPart", Priv);
         static bool failed_logged;
 
         class Checker : EngineeringReportFlawListCheckerBase
@@ -117,10 +119,30 @@ namespace Fido.Lift.Next
             next_row_fix = UnityEngine.Time.unscaledTime + 0.5f;
             try
             {
-                foreach (var row in UnityEngine.Object.FindObjectsOfType<ObjectAssemblyUIEngineeringReportFlawItem>())
+                var rows = UnityEngine.Object.FindObjectsOfType<ObjectAssemblyUIEngineeringReportFlawItem>();
+                // first few passes with rows on screen: log every row, matched or not
+                if (rows.Length > 0 && rows_seen_logged < 3)
+                {
+                    rows_seen_logged++;
+                    var all = new List<string>();
+                    foreach (var r0 in rows)
+                    {
+                        if (r0 == null) continue;
+                        var t0 = new List<string>();
+                        foreach (var t in r0.GetComponentsInChildren<TMPro.TMP_Text>(true)) t0.Add($"'{t.text}'");
+                        bool ctx = r0.ContextBindRoot != null && ReferenceEquals(r0.ContextBindRoot.Context, our_item.DataContext);
+                        var part = RowPartField?.GetValue(r0);
+                        all.Add($"[{(r0.isActiveAndEnabled ? "on" : "off")}, ctx {(ctx ? "ours" : "other")}, part {(part == null ? "none" : ReferenceEquals(part, our_item.FlawedPart) ? "ours" : "other")}: {string.Join(" ", t0)}]");
+                    }
+                    logger.LogInfo($"[VAB] report rows ({rows.Length}), our item active {our_item.FlawedPart != null}: {string.Join(" ", all)}");
+                }
+                foreach (var row in rows)
                 {
                     if (row == null || !row.isActiveAndEnabled || row.ContextBindRoot == null) continue;
-                    if (!ReferenceEquals(row.ContextBindRoot.Context, our_item.DataContext)) continue;
+                    // ours: bound to our item's context, or (the binding may wrap the context) showing our flawed part
+                    bool mine = ReferenceEquals(row.ContextBindRoot.Context, our_item.DataContext) ||
+                                (our_item.FlawedPart != null && ReferenceEquals(RowPartField?.GetValue(row), our_item.FlawedPart));
+                    if (!mine) continue;
                     var texts = row.GetComponentsInChildren<TMPro.TMP_Text>(true);
                     if (!row_logged)
                     {
