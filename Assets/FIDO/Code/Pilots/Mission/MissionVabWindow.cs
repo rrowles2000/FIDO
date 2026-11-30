@@ -106,7 +106,7 @@ namespace Fido.Mission
                 sat_count = Module_FidoActionTarget.MarkedSatellitesInVab,
                 context_signature = () => Module_FidoActionTarget.MarkedSatellitesInVab().ToString(),
                 launch_first = () => true, // a VAB craft is still to launch
-                stage_budget = _ => StageBudget.AfterStage1(Fido.Lift.Next.VabAdvisor.CraftModel()),
+                stage_budget = _ => StageBudget.AfterStage1(Fido.Lift.Next.VabCraft.CraftModel()),
                 parking_period = ParkingPeriod,
             };
             scroll.Add(editor.Build());

@@ -84,7 +84,7 @@ namespace Fido
             // no autosaves during training + the campaign screen's "Clear autosaves" button
             Fido.Saves.SaveTidy.Apply(new HarmonyLib.Harmony("FIDO.SaveTidy"));
             // the VAB open dialog says which designs are trained
-            Fido.Lift.Next.VabLoadDialogTag.Apply(new HarmonyLib.Harmony("FIDO.VabLoadDialog"));
+            // (the VAB open-dialog training tags moved to the MER mod on 2026-11-30)
         }
 
         /// <summary>
@@ -281,8 +281,8 @@ namespace Fido
             // Update Models (even on non valid scenes)
             current_vessel.Update();
 
-            // VAB stage-1 launch check on the marked separator (does nothing outside the VAB)
-            Fido.Lift.Next.VabAdvisor.Update();
+            // VAB craft model for the Mission planner and the MER mod (the VAB checks moved to MER, 2026-11-30)
+            Fido.Lift.Next.VabCraft.Update();
             Fido.Lift.Next.DebrisTracker.Update();
 
             /* TODO: Other mods interfacing

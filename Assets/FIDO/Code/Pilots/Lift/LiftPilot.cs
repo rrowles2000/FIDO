@@ -23,7 +23,7 @@ namespace Fido.Lift
 
         public static LiftPilot Instance { get; set; }
 
-        internal  LiftSettings settings;
+        public LiftSettings settings; // public: read by the MER mod (VAB launch check)
 
         KSPVessel current_vessel;
 
