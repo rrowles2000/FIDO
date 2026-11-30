@@ -67,6 +67,7 @@ namespace Fido.Lift.Next
             {
                 if (!InVab()) { last_part = null; return; }
                 if (!subscribed) Subscribe();
+                EngineerReportBalance.Update(); // balance check in the game's Engineer's Report (2026-11-30)
                 if (Time.unscaledTime < next_check) return;
                 next_check = Time.unscaledTime + CheckPeriodS;
                 if (!FindApi()) return;
@@ -121,11 +122,13 @@ namespace Fido.Lift.Next
             CraftMemory.ApplyTo(ref ctx, model);
             var r = LaunchCheck.Run(model, ctx, settings.heading.V, settings.destination_Ap_km.V, CraftMemory.GetCalibration(model));
             var memory = CraftMemory.Get(model);
-            detail = $"{r.Summary()} | {stability.Summary()} | memory {CraftMemory.Key(model)}: {CraftMemory.Describe(model)} | game first-stage TWR ASL {GameFirstStageTwr(dv):n2}, " +
+            var balance = BalanceCheck.ForAssembly(Fido.Mission.MissionStore.MainAssembly);
+            detail = $"{r.Summary()} | {stability.Summary()} | {balance.Summary()} | memory {CraftMemory.Key(model)}: {CraftMemory.Describe(model)} | game first-stage TWR ASL {GameFirstStageTwr(dv):n2}, " +
                      $"{dv.StageInfo?.Count ?? 0} Δv stages, separator activation stage {model.separatorStage}";
             good = r.verdict != LaunchCheck.Verdict.Unknown;
             string learned = memory != null && memory.fragile ? " · FRAGILE design (has drifted before)" : "";
-            return good ? r.Short() + " · " + stability.Short() + learned : r.problem;
+            string off = balance.Warn ? " · " + balance.Short() : "";
+            return good ? r.Short() + " · " + stability.Short() + off + learned : r.problem;
         }
 
         /// <summary>
