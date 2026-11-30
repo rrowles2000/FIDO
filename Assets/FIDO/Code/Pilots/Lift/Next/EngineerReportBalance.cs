@@ -168,7 +168,7 @@ namespace Fido.Lift.Next
                 {
                     TitleLocalizationTerm = Term("Off balance: CoM off the thrust line"),
                     Severity = EngineerReportSeverity.Minimal,
-                    FlawCategory = PartCategories.none,
+                    FlawCategory = PartCategories.Engine, // the row icon keeps the old sprite for "none"
                 };
                 var item = new EngineeringReportFlawItem(checker);
                 checker.item = item;
