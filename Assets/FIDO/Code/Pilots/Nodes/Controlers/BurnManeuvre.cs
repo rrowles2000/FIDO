@@ -82,7 +82,6 @@ namespace Fido.Node
         // why the last burn ended ("complete", "overshoot", "solver NaN", "flameout") - the Mission
         // Execute-node step reads it with remaining_dv (C-4)
         public string end_reason = "";
-        public const double IgnitionRampS = 1.5;
         const double FlameoutGraceS = 2;    // after ignition, for the engines to spool up
         const double FlameoutHoldS = 0.5;   // no thrust for this long = flamed out
         const float FlameoutMinThrottle = 0.05f;
@@ -658,10 +657,6 @@ namespace Fido.Node
                 else
                 {
                     compute_throttle();
-                    // ramp up over IgnitionRampS: on 30 Nov the upper stage was twisted 2.7° off in
-                    // pitch and yaw within 1.7 s of going straight to full throttle (gimbal/SAS too slow)
-                    double since = now_ut - ignition_ut;
-                    if (since < IgnitionRampS) needed_throttle = Mathf.Min(needed_throttle, (float)System.Math.Max(0.05, since / IgnitionRampS));
                     set_throttle(needed_throttle);
                     status_line = $"{remaining_dv:n2} m/s remaining";
                     if (now_ut >= next_log_ut)
