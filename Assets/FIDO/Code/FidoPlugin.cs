@@ -227,6 +227,7 @@ namespace Fido
             // );
 
 
+            try { FidoSettingsPage.Register(); } catch (System.Exception e) { Debug.LogWarning("[FIDO] settings page: " + e.Message); }
 
             loaded = true;
         }
@@ -283,6 +284,7 @@ namespace Fido
 
             // VAB craft model for the Mission planner and the MER mod (the VAB checks moved to MER, 2026-11-30)
             Fido.Lift.Next.VabCraft.Update();
+            KTools.GameSettingsPage.Tick();   // FIDO / INCO / MER pages in the game's settings menu
             // (following dropped stages until they are gone moved to the INCO mod, 2026-11-30)
 
             /* TODO: Other mods interfacing
