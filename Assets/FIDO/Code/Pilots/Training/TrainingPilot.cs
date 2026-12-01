@@ -43,6 +43,8 @@ namespace Fido.Training
         public const int DefaultFlights = 3;
 
         public const int MaxFailsInARow = 3;
+        // 2026-12-01 (user): Training adds flights while Kaizen still needs them to finish tuning graphics, at most this many
+        public const int MaxGraphicsFlights = 4;
         const float PadSettleSeconds = 5, ResultPauseSeconds = 3, RevertTimeoutSeconds = 120, UnloadTimeoutSeconds = 60;
 
         public enum Phase { Idle, WaitPad, Unloading, Flying, Pause, UnloadingBeforeRevert, Reverting }
@@ -52,6 +54,10 @@ namespace Fido.Training
         public string status_line = "";
         public bool status_ok = true;
         public readonly System.Collections.Generic.List<string> results = new();
+        /// <summary>Kaizen's graphics tuning: one line for the Training tab ("" = nothing to show).</summary>
+        public string graphics_line = "";
+        bool graphics_learning;   // this Training tunes graphics (Kaizen needed it at the start)
+        int graphics_extra;
 
         IGGuid vessel_id;
         double flight_end_ut;
@@ -92,7 +98,10 @@ namespace Fido.Training
             target = Mathf.Max(1, flights.V);
             done = ok_count = fails_in_a_row = 0;
             results.Clear();
-            logger.LogInfo($"[Training] start: {target} flights");
+            graphics_extra = 0;
+            graphics_learning = KaizenGraphics.Needed();
+            graphics_line = graphics_learning ? "Kaizen will tune graphics for this PC during these flights" : "";
+            logger.LogInfo($"[Training] start: {target} flights" + (graphics_learning ? " - Kaizen tunes graphics on them" : ""));
             if (asset_census.V) AssetCensus.Take("training start");
             base.isRunning = true;
             StartFlight();
@@ -102,6 +111,8 @@ namespace Fido.Training
         {
             if (!isRunning) return;
             if (phase == Phase.Flying && Lift.isRunning) Lift.isRunning = false;
+            if (phase == Phase.Flying && graphics_learning) KaizenGraphics.End(false);   // releases Kaizen's held levels
+            graphics_learning = false;
             phase = Phase.Idle;
             base.isRunning = false;
             if (why == "Finished")
@@ -152,7 +163,8 @@ namespace Fido.Training
             vessel_id = vessel.SimulationObject.GlobalId;
             var s = Lift.settings;
             s.auto_circularize.V = true;      // a flight ends once the orbit is circular
-            SetStatus($"Flight {done + 1} of {target}: launching", true);
+            if (graphics_learning) KaizenGraphics.Begin(done + 1);
+            SetStatus($"Flight {done + 1} of {target}: launching{GraphicsTag()}", true);
             logger.LogInfo($"[Training] flight {done + 1}/{target}: launch");
             phase = Phase.Flying;
             phase_time = Time.unscaledTime;
@@ -169,6 +181,26 @@ namespace Fido.Training
             string line = $"{done}: {(ok ? "orbit" : "failed")} - {why}";
             results.Add(line);
             logger.LogInfo($"[Training] flight {done}/{target} {(ok ? "OK" : "FAILED")}: {why}");
+
+            if (graphics_learning)
+            {
+                KaizenGraphics.End(ok);
+                if (!KaizenGraphics.Needed())
+                {
+                    graphics_learning = false;
+                    graphics_line = KaizenGraphics.Summary();
+                    logger.LogInfo("[Training] Kaizen finished tuning graphics: " + graphics_line);
+                }
+                else if (done >= target && graphics_extra < MaxGraphicsFlights && fails_in_a_row < MaxFailsInARow)
+                {
+                    graphics_extra++;
+                    target++;
+                    graphics_line = "Kaizen needs another flight to finish tuning graphics - added flight " + target;
+                    logger.LogInfo($"[Training] Kaizen still tuning graphics - flight {target} added ({graphics_extra} of at most {MaxGraphicsFlights})");
+                }
+                else if (done >= target)
+                    graphics_line = "Graphics tuning not finished - the next Training carries on";
+            }
 
             if (done >= target) { Stop("Finished"); return; }
             if (fails_in_a_row >= MaxFailsInARow) { Stop($"{MaxFailsInARow} failed flights in a row - stopped"); return; }
@@ -187,7 +219,7 @@ namespace Fido.Training
             {
                 case Phase.Flying:
                     if (!Lift.isRunning) { FlightOver(); return; }
-                    SetStatus($"Flight {done + 1} of {target}: {Lift.status}", true);
+                    SetStatus($"Flight {done + 1} of {target}: {Lift.status}{GraphicsTag()}", true);
                     break;
 
                 case Phase.Pause:
@@ -311,6 +343,44 @@ namespace Fido.Training
             unload_op = AssetCensus.StartUnload(unload_tag);
             phase = before_revert ? Phase.UnloadingBeforeRevert : Phase.Unloading;
             phase_time = Time.unscaledTime;
+        }
+
+        string GraphicsTag() => graphics_learning ? " - Kaizen tuning graphics" : "";
+
+        /// <summary>Kaizen's graphics learning during Training (Kaizen.GraphicsLearning), found by reflection so neither
+        /// mod needs the other: Kaizen holds one cloud level per situation for each training flight and judges it.</summary>
+        static class KaizenGraphics
+        {
+            static System.Type type;
+            static bool looked;
+
+            static System.Type T()
+            {
+                if (looked) return type;
+                looked = true;
+                foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
+                    if ((type = asm.GetType("Kaizen.GraphicsLearning", false)) != null) break;
+                return type;
+            }
+
+            const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static;
+
+            static object Get(string name)
+            {
+                try { return T()?.GetProperty(name, F)?.GetValue(null); }
+                catch (Exception e) { ReduxLib.ReduxLib.GetLogger("FIDO.Training").LogWarning($"[Training] Kaizen {name}: {e.InnerException?.Message ?? e.Message}"); return null; }
+            }
+
+            static void Call(string name, object arg)
+            {
+                try { T()?.GetMethod(name, F)?.Invoke(null, new[] { arg }); }
+                catch (Exception e) { ReduxLib.ReduxLib.GetLogger("FIDO.Training").LogWarning($"[Training] Kaizen {name}: {e.InnerException?.Message ?? e.Message}"); }
+            }
+
+            public static bool Needed() => Get("Needed") is bool b && b;
+            public static string Summary() => Get("Summary") as string ?? "";
+            public static void Begin(int flight) => Call("BeginTrainingFlight", flight);
+            public static void End(bool reached_orbit) => Call("EndTrainingFlight", reached_orbit);
         }
 
         // ================================================================ game

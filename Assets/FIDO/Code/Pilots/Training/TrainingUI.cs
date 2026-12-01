@@ -193,6 +193,7 @@ namespace Fido.Training
             for (int i = lines.Count - 1; i >= 0 && i >= lines.Count - 8; i--)
                 results.Add((lines[i], lines[i].Contains(": orbit") ? Tone.Ok : lines[i].Contains(": failed") ? Tone.Bad : Tone.Normal));
             if (results.Count == 0) results.Add(("No flights yet", Tone.Muted));
+            if (!string.IsNullOrEmpty(pilot.graphics_line)) results.Insert(0, (pilot.graphics_line, Tone.Normal));
             results_list.Set(results);
             return true;
         }
