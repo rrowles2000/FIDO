@@ -411,8 +411,18 @@ namespace Fido.Mission
         // (same approach as ConstellationPilot.polar_normal_sign)
         static double normal_sign = 1, radial_sign = 1;
 
-        enum Phase { Idle, WaitNode, Verify, Done, Failed }
+        enum Phase { Idle, Planning, WaitNode, Verify, Done, Failed }
         const float NodeTimeoutS = 5; // C-5: real seconds to wait for the game to place a node
+
+        // Compute / Correct (~160 ms, research 03) run on a worker thread (2026-12-01): they only use the numbers
+        // captured here (orbit state vectors, the moon's, mu, lead). Until the result is in, MakePlan returns a
+        // 'pending' plan ("Planning ...") - Check shows it, Start waits in Phase.Planning. perf.worker_threads off
+        // = computed here as before.
+        System.Threading.Tasks.Task<TransferPlanner.Plan> plan_task;
+        double task_now, task_lead;
+        string task_wanted, task_target;
+        TransferPlanner.Moon task_moon;
+        long task_ms;
         Phase phase;
         TransferPlanner.Plan plan;
         double plan_made_at = -1;
@@ -465,6 +475,19 @@ namespace Fido.Mission
             bool fresh_enough = plan != null && plan_made_at > 0 && wanted == planned_for &&
                                 (plan.ok && plan.Dv < 0.05 ? age < 30 : age < 120 && plan.UT - now > plan_lead * 0.8);
             if (!fresh && fresh_enough) return plan;
+            if (plan_task != null)
+            {
+                if (!plan_task.IsCompleted) return Pending();
+                var t = plan_task;
+                plan_task = null;
+                plan = t.Result;
+                planned_for = task_wanted;
+                plan_made_at = task_now;
+                plan_made_real = Time.unscaledTime;
+                plan_lead = task_lead;
+                LogPlan(task_target, task_now, task_moon, task_ms, " on a worker thread");
+                return plan;
+            }
             planned_for = wanted;
             in_soi = false;
             if (IsCorrection && Vessel?.VesselComponent?.mainBody?.bodyName == step.Get("target"))
@@ -498,20 +521,51 @@ namespace Fido.Mission
             // time to turn and warp, and to light up half the burn before the node
             double lead = Math.Max(TransferPlanner.DefaultLead, BurnTime(EstimateDv()) / 2 + 90);
             plan_lead = lead;
+            bool correction = IsCorrection;
+            double pe_alt = PeAlt;
+            var plane = Plane;
+            if (Fido.Lift.Next.LaunchCheckJob.worker_threads.V)
+            {
+                task_now = now; task_lead = lead; task_wanted = wanted; task_target = target.bodyName; task_moon = moon;
+                plan_task = System.Threading.Tasks.Task.Run(() =>
+                {
+                    var tsw = System.Diagnostics.Stopwatch.StartNew();
+                    TransferPlanner.Plan p;
+                    try
+                    {
+                        p = correction
+                            ? TransferPlanner.Correct(r, v, mu, now, moon, pe_alt, lead, plane)
+                            : TransferPlanner.Compute(r, v, mu, now, moon, pe_alt, lead, plane);
+                    }
+                    catch (Exception e) { p = new TransferPlanner.Plan { problem = "Planning failed: " + e.Message }; }
+                    task_ms = tsw.ElapsedMilliseconds;
+                    return p;
+                });
+                return Pending();
+            }
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            plan = IsCorrection
-                ? TransferPlanner.Correct(r, v, mu, now, moon, PeAlt, lead, Plane)
-                : TransferPlanner.Compute(r, v, mu, now, moon, PeAlt, lead, Plane);
+            plan = correction
+                ? TransferPlanner.Correct(r, v, mu, now, moon, pe_alt, lead, plane)
+                : TransferPlanner.Compute(r, v, mu, now, moon, pe_alt, lead, plane);
             plan_made_at = now;
             plan_made_real = Time.unscaledTime;
+            LogPlan(target.bodyName, now, moon, sw.ElapsedMilliseconds, "");
+            return plan;
+        }
+
+        TransferPlanner.Plan Pending() =>
+            new TransferPlanner.Plan { pending = true, problem = $"Planning the {(IsCorrection ? "course correction" : "transfer")}..." };
+
+        void LogPlan(string target_name, double now, TransferPlanner.Moon moon, long ms, string where)
+        {
+            var target = Target;
             FidoPlugin.logger.LogInfo(
-                $"[Mission] {(IsCorrection ? "correction" : "transfer")} to {target.bodyName}: ok={plan.ok} encounter={plan.encounter} '{plan.problem}' " +
+                $"[Mission] {(IsCorrection ? "correction" : "transfer")} to {target_name}: ok={plan.ok} encounter={plan.encounter} '{plan.problem}' " +
                 $"T+{plan.UT - now:n0}s prograde {plan.prograde:n1} normal {plan.normal:n1} radial {plan.radial:n1} (|Δv| {plan.Dv:n1}) " +
                 $"coast {plan.tof:n0}s miss {plan.miss_m / 1000:n1} km (aim {plan.aim_m / 1000:n1}, off-plane {plan.off_plane_m / 1000:n0}) " +
                 $"Pe {plan.pe_alt_m / 1000:n1} km (want {PeAlt / 1000:n1}) inc {plan.arrival_inc:n1}° (want {TransferPlanner.PlaneName(Plane)}) " +
                 $"v_inf {plan.v_inf:n0} capture {plan.capture_dv:n0} correction~{plan.correction_dv:n0} " +
-                $"| moon at {moon.r.magnitude / 1000:n0} km (sma {target.Orbit.semiMajorAxis / 1000:n0}) | {sw.ElapsedMilliseconds} ms");
-            return plan;
+                $"| moon at {moon.r.magnitude / 1000:n0} km (sma {(target?.Orbit != null ? target.Orbit.semiMajorAxis / 1000 : double.NaN):n0}) | {ms} ms{where}");
         }
 
         double EstimateDv()
@@ -605,7 +659,18 @@ namespace Fido.Mission
         public override void Start()
         {
             attempt = 0;
+            Begin();
+        }
+
+        void Begin()
+        {
             var p = MakePlan(false);
+            if (p.pending)
+            {
+                phase = Phase.Planning;
+                status = p.problem;
+                return;
+            }
             if (!p.ok)
             {
                 phase = Phase.Failed;
@@ -651,6 +716,9 @@ namespace Fido.Mission
             {
                 case Phase.Done: return StepResult.Done;
                 case Phase.Failed: return StepResult.Failed;
+                case Phase.Planning:
+                    Begin(); // Phase.Planning again until the worker's plan is in
+                    return phase == Phase.Done ? StepResult.Done : phase == Phase.Failed ? StepResult.Failed : StepResult.Running;
                 case Phase.WaitNode:
                     if (node == null)
                     {

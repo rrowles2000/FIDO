@@ -81,20 +81,48 @@ namespace Fido.Lift.Next
             if (vessel.Landed) model?.SetSurfaces(StabilityCheck.ForVessel(vessel));
             CraftMemory.ApplyTo(ref ctx, model);
             var calib = CraftMemory.GetCalibration(model);
-            string train = "";
+            bool landed = vessel.Landed;
+            string name = vessel.Name;
+            var log = LiftPilot.Instance?.logger;
             if (model != null && model.valid)
             {
+                // training + check on a worker thread (LaunchCheckJob); the result shows when it's done
                 var b = vessel.mainBody;
                 double cap = settings.Stage1CapKm(b.hasAtmosphere ? b.atmosphereDepth / 1000 : 0);
-                var o = BehaviourTrainer.TrainForLaunch(model, ref ctx, settings.heading.V, settings.destination_Ap_km.V, calib, cap, vessel.Name,
-                                                        LiftPilot.Instance?.logger);
-                if (o != null) train = "\nTraining: " + o.Summary() + "\nWeights: " + o.weights;
+                var job = LaunchCheckJob.Begin(model, ctx, settings.heading.V, settings.destination_Ap_km.V, calib, cap);
+                if (job != null)
+                {
+                    result.text = "Checking launch...";
+                    FidoPlugin.Instance.StartCoroutine(FinishCheck(job, model, ctx, calib, landed, name, cap));
+                    return;
+                }
             }
             var r = LaunchCheck.Run(model, ctx, settings.heading.V, settings.destination_Ap_km.V, calib);
-            result.text = r.Summary() + (vessel.Landed ? "" : " (not on the pad - simulated from here as if launching)") +
-                          "\nThis design: " + CraftMemory.Describe(model) + "\nModel: " + calib + train;
-            var log = LiftPilot.Instance?.logger;
+            ShowCheck(r, model, calib, landed, "");
             log?.LogInfo("[Next] launch check (button): " + r.Summary());
+        }
+
+        System.Collections.IEnumerator FinishCheck(LaunchCheckJob job, Fido.Lift.Stage1.Stage1Model model, PolicyContext ctx,
+                                                   LaunchCheck.Calibration calib, bool landed, string name, double cap)
+        {
+            while (!job.Done) yield return null;
+            var log = LiftPilot.Instance?.logger;
+            BehaviourTrainer.Outcome o;
+            LaunchCheck.Result r;
+            if (job.Finish(name, log)) { o = job.trained; r = job.check; }
+            else
+            {
+                o = BehaviourTrainer.TrainForLaunch(model, ref ctx, settings.heading.V, settings.destination_Ap_km.V, calib, cap, name, log);
+                r = LaunchCheck.Run(model, ctx, settings.heading.V, settings.destination_Ap_km.V, calib);
+            }
+            ShowCheck(r, model, calib, landed, o != null ? "\nTraining: " + o.Summary() + "\nWeights: " + o.weights : "");
+            log?.LogInfo("[Next] launch check (button): " + r.Summary());
+        }
+
+        void ShowCheck(LaunchCheck.Result r, Fido.Lift.Stage1.Stage1Model model, LaunchCheck.Calibration calib, bool landed, string train)
+        {
+            result.text = r.Summary() + (landed ? "" : " (not on the pad - simulated from here as if launching)") +
+                          "\nThis design: " + CraftMemory.Describe(model) + "\nModel: " + calib + train;
         }
 
         static Label Hint(VisualElement parent, string text)

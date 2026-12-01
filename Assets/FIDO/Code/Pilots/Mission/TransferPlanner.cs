@@ -73,6 +73,7 @@ namespace Fido.Mission
             public double arrival_inc = double.NaN; // inclination of the orbit around the moon this path gives, °
             public bool pe_ok, plane_ok;           // the two halves of 'encounter'
             public double Dv => Math.Sqrt(prograde * prograde + normal * normal + radial * radial);
+            public bool pending;       // not a plan: Compute / Correct still running on a worker thread (TransferSteps)
         }
 
         public struct Moon

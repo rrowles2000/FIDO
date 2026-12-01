@@ -105,6 +105,8 @@ namespace Fido.Lift.Next
             public int sims;
             public long millis;
             public LaunchCheck.Result best;
+            public bool anchored;      // trained inside the trust region around the flown weights
+            public double radius;
             public string Summary() => $"score {startScore:n1} -> {score:n1} in {sims} simulated flights ({millis} ms); " +
                                        (best == null ? "" : $"cut-off {best.altKm:n0} km at path {best.cutPathDeg:n0}°, Pe at separation {PeSep(best):n0} km " +
                                                             $"(stage 1 {best.s1UnusedDv:n0} m/s to spare), " +
@@ -115,8 +117,11 @@ namespace Fido.Lift.Next
 
         public static Outcome Train(Stage1Model model, PolicyContext ctx, double headingDeg, double targetApKm,
                                     LaunchCheck.Calibration calibration, BehaviourWeights start, double capKm, ILogger log,
-                                    BehaviourWeights? anchor = null, double radius = TrustRadius)
+                                    BehaviourWeights? anchor = null, double radius = TrustRadius, LaunchCheck.Env env = null)
         {
+            // the game data every simulated flight needs, read once (main thread) unless the caller captured it -
+            // LaunchCheckJob passes it in and runs this on a worker thread (2026-12-01)
+            if (env == null || env.targetApKm != targetApKm) env = LaunchCheck.Env.From(model, targetApKm);
             // the search box: the whole range, or the trust region around the flown weights
             var lo = new double[Params.Length];
             var hi = new double[Params.Length];
@@ -135,7 +140,7 @@ namespace Fido.Lift.Next
                 var c = ctx;
                 c.weights = w;
                 sims++;
-                return LaunchCheck.Simulate(model, c, headingDeg, targetApKm, calibration);
+                return LaunchCheck.Simulate(model, c, headingDeg, targetApKm, calibration, env);
             }
 
             var best_w = start;
@@ -175,9 +180,17 @@ namespace Fido.Lift.Next
             o.best = best_r;
             o.sims = sims;
             o.millis = clock.ElapsedMilliseconds;
-            log?.LogInfo($"[Train] {o.Summary()}" + (anchor.HasValue ? $" (trust region ±{radius:0.00} around the flown weights)" : " (no flights yet: full range)"));
-            log?.LogInfo($"[Train] weights: {best_w}");
+            o.anchored = anchor.HasValue;
+            o.radius = radius;
+            if (log != null) LogOutcome(o, log);
             return o;
+        }
+
+        /// <summary>The two [Train] log lines (the live view and ksplog read them).</summary>
+        public static void LogOutcome(Outcome o, ILogger log)
+        {
+            log?.LogInfo($"[Train] {o.Summary()}" + (o.anchored ? $" (trust region ±{o.radius:0.00} around the flown weights)" : " (no flights yet: full range)"));
+            log?.LogInfo($"[Train] weights: {o.weights}");
         }
 
         /// <summary>

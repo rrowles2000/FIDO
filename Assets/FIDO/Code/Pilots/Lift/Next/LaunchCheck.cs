@@ -58,8 +58,26 @@ namespace Fido.Lift.Next
             public double t, altKm, v, path, q, thrustKN, mass, cmd, apKm, peKm, throttle;
         }
 
-        // the calibration the current Run uses (set for the duration of Run / Simulate)
-        static Calibration cal = new Calibration();
+        /// <summary>
+        /// The game data a simulated launch needs, captured on the main thread (2026-12-01): the planet for
+        /// Stage1Sim and the BodyDescriptor the policy reads. With it, Simulate touches no game object and no
+        /// shared state, so BehaviourTrainer can run on a worker thread (LaunchCheckJob).
+        /// </summary>
+        public sealed class Env
+        {
+            public SimEnv sim;
+            public BodyDescriptor body;
+            public double targetApKm;
+
+            /// <summary>Main thread only.</summary>
+            public static Env From(Stage1Model model, double targetApKm) => new Env
+            {
+                sim = SimEnv.From(model.body),
+                body = BodyDescriptor.From(model.body, targetApKm),
+                targetApKm = targetApKm,
+            };
+        }
+
         public enum Verdict { Unknown, Ok, NoCircularise, Short }
 
         public class Result
@@ -140,36 +158,35 @@ namespace Fido.Lift.Next
         public const double PlanStepS = 5;
         public const double LimitMargin = 0.90;
 
-        /// <summary>One plan exactly as given (no search), with its trace - the calibration fit uses this.</summary>
-        public static Result Simulate(Stage1Model model, PolicyContext ctx, double headingDeg, double targetApKm, Calibration c)
+        /// <summary>One plan exactly as given (no search), with its trace - the calibration fit uses this.
+        /// Without env it reads the planet from the game (main thread); with env (Env.From, for the same target)
+        /// it can run on any thread.</summary>
+        public static Result Simulate(Stage1Model model, PolicyContext ctx, double headingDeg, double targetApKm, Calibration c,
+                                      Env env = null)
         {
-            var keep = cal;
-            cal = c ?? new Calibration();
-            try
-            {
-                var trace = new List<TracePoint>();
-                var r = RunOne(model, ctx, headingDeg, targetApKm, trace);
-                r.plan = trace;
-                r.calibration = cal;
-                return r;
-            }
-            finally { cal = keep; }
+            var cal = c ?? new Calibration();
+            if (env == null || env.targetApKm != targetApKm) env = Env.From(model, targetApKm);
+            var trace = new List<TracePoint>();
+            var r = RunOne(model, ctx, headingDeg, targetApKm, cal, env, trace);
+            r.plan = trace;
+            r.calibration = cal;
+            return r;
         }
 
         /// <summary>The launch check: one simulated flight of the behaviour model with its trace.</summary>
         public static Result Run(Stage1Model model, PolicyContext ctx, double headingDeg, double targetApKm,
-                                 Calibration calibration = null)
+                                 Calibration calibration = null, Env env = null)
         {
             if (model == null || !model.valid)
                 return new Result { targetApKm = targetApKm, problem = model == null ? "no vessel model" : "can't model the vessel: " + model.problem };
-            return Simulate(model, ctx, headingDeg, targetApKm, calibration);
+            return Simulate(model, ctx, headingDeg, targetApKm, calibration, env);
         }
 
-        static Result RunOne(Stage1Model model, PolicyContext ctx, double headingDeg, double targetApKm,
+        static Result RunOne(Stage1Model model, PolicyContext ctx, double headingDeg, double targetApKm, Calibration cal, Env env,
                              List<TracePoint> trace = null)
         {
-            var body = BodyDescriptor.From(model.body, targetApKm);
-            var sim = new Stage1Sim(model) { limitAoAInStep = false, dragScale = cal.dragScale, thrustScale = cal.thrustScale };
+            var body = env.body;
+            var sim = new Stage1Sim(model, env.sim) { limitAoAInStep = false, dragScale = cal.dragScale, thrustScale = cal.thrustScale };
             double next_trace = 0;
             IAscentPolicy policy = new BehaviourPolicy();
             double prev_v = 0, prev_t = -1, speed_rate = 0;
@@ -220,7 +237,7 @@ namespace Fido.Lift.Next
                     {
                         t = s.t, altKm = s.altitude / 1000, v = s.airSpeed, path = s.pathDeg, q = s.qKPa, thrustKN = s.thrustKN,
                         mass = s.mass, cmd = elev, throttle = thr,
-                        apKm = double.IsInfinity(s.apR) ? 1e9 : (s.apR - model.body.radius) / 1000, peKm = (s.peR - model.body.radius) / 1000,
+                        apKm = double.IsInfinity(s.apR) ? 1e9 : (s.apR - env.sim.R) / 1000, peKm = (s.peR - env.sim.R) / 1000,
                     });
                 }
                 last_elev = elev;
@@ -240,12 +257,12 @@ namespace Fido.Lift.Next
                 maxQAoA = max_qa,
                 maxHeatPct = res.maxHeat / Stage1Sim.HeatLimit * 100,
                 stage1Dv = model.TotalDeltaVVac,
-                liftoffTwr = LiftoffTwr(model, ctx.maxThrottle),
+                liftoffTwr = LiftoffTwr(model, ctx.maxThrottle, env.sim),
                 maxThrottle = ctx.maxThrottle,
                 reachedTarget = handed_off && arbiter.behaviour == Behaviour.CutOff,
                 cutSpeed = last.airSpeed,
                 cutPathDeg = last.pathDeg,
-                cutPeKm = double.IsInfinity(last.peR) ? 0 : (last.peR - model.body.radius) / 1000,
+                cutPeKm = double.IsInfinity(last.peR) ? 0 : (last.peR - env.sim.R) / 1000,
                 cutMass = last.mass,
                 cutT = last.t,
                 stage1LeftRawDv = res.leftoverDv,
@@ -292,11 +309,11 @@ namespace Fido.Lift.Next
             return r;
         }
 
-        public static double LiftoffTwr(Stage1Model model, float maxThrottle)
+        public static double LiftoffTwr(Stage1Model model, float maxThrottle, SimEnv env = null)
         {
-            if (model?.phases == null || model.phases.Count == 0 || model.body == null) return 0;
+            if (model?.phases == null || model.phases.Count == 0 || (env == null && model.body == null)) return 0;
             var ph = model.phases[0];
-            double g = model.body.gravParameter / (model.body.radius * model.body.radius);
+            double g = env != null ? env.mu / (env.R * env.R) : model.body.gravParameter / (model.body.radius * model.body.radius);
             double thrust_asl = ph.thrustVac * ph.ispASL / ph.ispVac;
             return thrust_asl * maxThrottle / (ph.startMass * g);
         }

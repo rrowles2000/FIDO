@@ -139,10 +139,15 @@ namespace Fido.Lift.Next
             arbiter.log = msg => logger.LogInfo(msg);
         }
 
+        // the launch check running on a worker thread (LaunchCheckJob); Update waits on the pad until it's done
+        LaunchCheckJob job;
+        string job_vessel_name;
+
         public override void Start()
         {
             base.Start();
             started = false;
+            job = null;
 
             var vessel = current_vessel?.VesselComponent;
             body = BodyDescriptor.From(vessel?.mainBody, settings.destination_Ap_km.V);
@@ -199,10 +204,13 @@ namespace Fido.Lift.Next
 
             PlanetLog.Log(logger, vessel, settings.destination_Ap_km.V);
             RunLaunchCheck(vessel);
+            if (job == null) LogStart();
+        }
+
+        void LogStart() =>
             logger.LogInfo($"[Next] start: policy {policy.Name}, {1 / TickS:n0} Hz, target Ap {settings.destination_Ap_km.V} km " +
                            $"(circular {body.orbitSpeedAtTarget:n0} m/s), heading {heading_deg:n1}°, max throttle {ctx.maxThrottle:n2}, " +
                            $"max Q {ctx.maxQKPa:n0} kPa (scored), heading Q·AoA {ctx.qAlphaKPaDeg:n1} kPa·°; weights: {ctx.weights}");
-        }
 
         // ---------------------------------------------------------------- frame loop
 
@@ -224,6 +232,17 @@ namespace Fido.Lift.Next
                 current_vessel.SetThrottle(0);
                 lift.EndLiftPilot(false, pending_refusal);
                 return;
+            }
+
+            // the launch check is still training on its worker thread: stay on the pad (nothing ticks yet)
+            if (job != null)
+            {
+                if (!job.Done) { status = "Checking launch..."; return; }
+                var j = job;
+                job = null;
+                FinishLaunchCheck(j);
+                LogStart();
+                return; // a refusal set by the check is acted on next frame, like one set in Start
             }
 
             double now = GeneralTools.Current_UT;
@@ -361,9 +380,36 @@ namespace Fido.Lift.Next
             logger.LogInfo($"[Next] MEMORY {CraftMemory.Key(model)} '{CraftMemory.DesignName(vessel.Name)}': {CraftMemory.Describe(model)}");
             calibration = CraftMemory.GetCalibration(model);
             logger.LogInfo($"[Next] CALIB using {calibration}");
-            var trained = BehaviourTrainer.TrainForLaunch(model, ref ctx, heading_deg, settings.destination_Ap_km.V, calibration, CapKm(), vessel.Name, logger);
-            predicted_score = trained?.score ?? double.NaN;
+            job_vessel_name = vessel.Name;
+            job = LaunchCheckJob.Begin(model, ctx, heading_deg, settings.destination_Ap_km.V, calibration, CapKm());
+            if (job != null && !job.Done) { status = "Checking launch..."; return; } // finished in Update
+            if (job != null) { var j = job; job = null; FinishLaunchCheck(j); return; }
+            // a model that can't be simulated: the check reports why
+            predicted_score = double.NaN;
             check = LaunchCheck.Run(model, ctx, heading_deg, settings.destination_Ap_km.V, calibration);
+            AfterLaunchCheck();
+        }
+
+        /// <summary>Main thread, the job done: its results, or the old same-thread path if the worker failed.</summary>
+        void FinishLaunchCheck(LaunchCheckJob j)
+        {
+            if (j.Finish(job_vessel_name, logger))
+            {
+                ctx = j.ctx;
+                predicted_score = j.trained?.score ?? double.NaN;
+                check = j.check;
+            }
+            else
+            {
+                var trained = BehaviourTrainer.TrainForLaunch(model, ref ctx, heading_deg, settings.destination_Ap_km.V, calibration, CapKm(), job_vessel_name, logger);
+                predicted_score = trained?.score ?? double.NaN;
+                check = LaunchCheck.Run(model, ctx, heading_deg, settings.destination_Ap_km.V, calibration);
+            }
+            AfterLaunchCheck();
+        }
+
+        void AfterLaunchCheck()
+        {
             logger.LogInfo($"[Next] launch check: {check.Summary()}");
             if (check.verdict == LaunchCheck.Verdict.Unknown) return;
 
@@ -371,7 +417,7 @@ namespace Fido.Lift.Next
                 foreach (var p in check.plan)
                     logger.LogInfo($"[Next] PLAN T+{p.t:n1} alt {p.altKm:n2} km, v {p.v:n0} m/s, path {p.path:n1}, cmd {p.cmd:n1}, " +
                                    $"q {p.q:n1} kPa, thrust {p.thrustKN:n0} kN, thr {p.throttle:n2}, mass {p.mass:n2} t, Ap {p.apKm:n1} Pe {p.peKm:n1} km");
-            ModelExport.Write(model, ctx, heading_deg, settings.destination_Ap_km.V, check, calibration, vessel.Name);
+            ModelExport.Write(model, ctx, heading_deg, settings.destination_Ap_km.V, check, calibration, job_vessel_name);
             if (check.verdict == LaunchCheck.Verdict.Short && settings.next_refuse_short.V)
                 pending_refusal = $"Launch refused - {check.Short()}. Turn off 'Refuse if stage 1 is short' to fly anyway.";
             else if (check.verdict == LaunchCheck.Verdict.NoCircularise)

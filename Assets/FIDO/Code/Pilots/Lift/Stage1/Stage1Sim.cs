@@ -105,6 +105,48 @@ namespace Fido.Lift.Stage1
     // cut-off, then the upper stage to a circular orbit at the target apoapsis. Body rotation is
     // included along-track only (the cross-track part, which matters for polar launches, is
     // ignored).
+    /// <summary>
+    /// Everything Stage1Sim reads from the game, captured once on the main thread (2026-12-01): the planet
+    /// (gravity, size, rotation, atmosphere tables) and the drag settings. A Stage1Sim built from it touches no
+    /// game object, so the launch-check trainer can run on a worker thread; it also stops every simulated flight
+    /// rebuilding the atmosphere table (the trainer flies ~200). Same calls as before, so the same numbers.
+    /// The drag curve is evaluated during the run: the game's FloatCurve wraps UnityEngine.AnimationCurve, whose
+    /// Evaluate is marked [ThreadSafe] in Unity's bindings.
+    /// </summary>
+    public sealed class SimEnv
+    {
+        public double mu, R, depth, omega;
+        public double atmoStep = 100;
+        public double[] pKPa, rho, sound;
+        public FloatCurve dragCurve;
+        public float dragCubeMultiplier, dragMultiplier;
+
+        /// <summary>Main thread only.</summary>
+        public static SimEnv From(CelestialBodyComponent body)
+        {
+            var e = new SimEnv();
+            e.mu = body.gravParameter;
+            e.R = body.radius;
+            e.depth = body.hasAtmosphere ? body.atmosphereDepth : 0;
+            e.omega = body.rotationPeriod != 0 ? 2 * Math.PI / body.rotationPeriod : 0;
+            int n = e.depth > 0 ? (int)(e.depth / e.atmoStep) + 2 : 0;
+            e.pKPa = new double[n]; e.rho = new double[n]; e.sound = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double alt = i * e.atmoStep;
+                double p = body.GetPressure(alt);
+                double d = body.GetDensity(p, body.GetTemperature(alt));
+                e.pKPa[i] = p;
+                e.rho[i] = d;
+                e.sound[i] = d > 0 ? AeroUtilities.GetSoundSpeed(body.atmosphereAdiabaticIndex, p, d) : 0;
+            }
+            e.dragCurve = PhysicsSettings.DragCurvePseudoReynolds;
+            e.dragCubeMultiplier = PhysicsSettings.DragCubeMultiplier;
+            e.dragMultiplier = PhysicsSettings.DragMultiplier;
+            return e;
+        }
+    }
+
     public class Stage1Sim
     {
         // Convective heating proxy sqrt(rho)*v^3 that an ascent should stay under. A rough
@@ -120,6 +162,7 @@ namespace Fido.Lift.Stage1
         readonly double mu, R, depth, omegaCosLat, launchR;
         readonly double atmoStep = 100;
         readonly double[] pKPa, rho, sound;
+        readonly SimEnv env;
 
         // Multiplies the modelled drag - the optimiser's worst-case run uses more than 1.
         public double dragScale = 1;
@@ -138,28 +181,21 @@ namespace Fido.Lift.Stage1
         // own limit (the New system's shield, whose Q·AoA limit is a setting) turns this off.
         public bool limitAoAInStep = true;
 
-        public Stage1Sim(Stage1Model model)
+        /// <summary>Main thread: reads the planet from the game.</summary>
+        public Stage1Sim(Stage1Model model) : this(model, SimEnv.From(model.body)) { }
+
+        /// <summary>Any thread: everything from the game comes from env (captured on the main thread).</summary>
+        public Stage1Sim(Stage1Model model, SimEnv env)
         {
             this.model = model;
-            var body = model.body;
-            mu = body.gravParameter;
-            R = body.radius;
-            depth = body.hasAtmosphere ? body.atmosphereDepth : 0;
-            double omega = body.rotationPeriod != 0 ? 2 * Math.PI / body.rotationPeriod : 0;
-            omegaCosLat = omega * Math.Cos(model.latitudeDeg * Math.PI / 180);
+            this.env = env;
+            mu = env.mu;
+            R = env.R;
+            depth = env.depth;
+            omegaCosLat = env.omega * Math.Cos(model.latitudeDeg * Math.PI / 180);
             launchR = R + Math.Max(0, model.launchAltitude);
-
-            int n = depth > 0 ? (int)(depth / atmoStep) + 2 : 0;
-            pKPa = new double[n]; rho = new double[n]; sound = new double[n];
-            for (int i = 0; i < n; i++)
-            {
-                double alt = i * atmoStep;
-                double p = body.GetPressure(alt);
-                double d = body.GetDensity(p, body.GetTemperature(alt));
-                pKPa[i] = p;
-                rho[i] = d;
-                sound[i] = d > 0 ? AeroUtilities.GetSoundSpeed(body.atmosphereAdiabaticIndex, p, d) : 0;
-            }
+            atmoStep = env.atmoStep;
+            pKPa = env.pKPa; rho = env.rho; sound = env.sound;
         }
 
         void Atmo(double alt, out double p, out double d, out double a)
@@ -222,9 +258,9 @@ namespace Fido.Lift.Stage1
             {
                 double mach = a > 0 ? vAir / a : 0;
                 double aoa = vAir > 5 ? elevDeg - Math.Atan2(vAirR, vAirT) * 180 / Math.PI : 0;
-                double pre = PhysicsSettings.DragCurvePseudoReynolds.Evaluate((float)(d * vAir));
-                double dragKN = model.AreaDragAt(mach, aoa) * PhysicsSettings.DragCubeMultiplier * pre *
-                                PhysicsSettings.DragMultiplier * qPaNow * 0.001 * dragScale;
+                double pre = env.dragCurve.Evaluate((float)(d * vAir));
+                double dragKN = model.AreaDragAt(mach, aoa) * env.dragCubeMultiplier * pre *
+                                env.dragMultiplier * qPaNow * 0.001 * dragScale;
                 dragAcc = dragKN / s.m;
             }
 
