@@ -38,6 +38,9 @@ namespace Fido.Lift
         double duration_to_atm = 0;
         public float current_altitude_km = 0;
 
+        /// <summary>Coast at x1 (set by Training while Kaizen tunes graphics).</summary>
+        public static bool HoldWarp;
+
         public override void Start()
         {
             base.Start();
@@ -132,6 +135,9 @@ namespace Fido.Lift
 
             // warp until end
             duration_to_atm = delta_alt / V_Speed;
+            // 2026-12-01: Kaizen can't measure graphics under physics warp, and the whole 36-70 km band was warped -
+            // Training's graphics-tuning flights coast at x1 (the coast phase itself unchanged)
+            if (HoldWarp) { if (TimeWarpTools.CurrentRateIndex > 0) TimeWarpTools.SetRateIndex(0, false); return; }
             var wanted_warp_index = WarpToSettings.compute_wanted_warp_index(duration_to_atm);
             TimeWarpTools.SetRateIndex(wanted_warp_index + 1, false);
         }

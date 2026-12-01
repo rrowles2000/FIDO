@@ -113,6 +113,7 @@ namespace Fido.Training
             if (phase == Phase.Flying && Lift.isRunning) Lift.isRunning = false;
             if (phase == Phase.Flying && graphics_learning) KaizenGraphics.End(false);   // releases Kaizen's held levels
             graphics_learning = false;
+            Fido.Lift.Coasting.HoldWarp = false;
             phase = Phase.Idle;
             base.isRunning = false;
             if (why == "Finished")
@@ -164,6 +165,7 @@ namespace Fido.Training
             var s = Lift.settings;
             s.auto_circularize.V = true;      // a flight ends once the orbit is circular
             if (graphics_learning) KaizenGraphics.Begin(done + 1);
+            Fido.Lift.Coasting.HoldWarp = graphics_learning;   // Kaizen can't measure under physics warp
             SetStatus($"Flight {done + 1} of {target}: launching{GraphicsTag()}", true);
             logger.LogInfo($"[Training] flight {done + 1}/{target}: launch");
             phase = Phase.Flying;
@@ -177,6 +179,7 @@ namespace Fido.Training
             bool ok = Lift.result_ok;
             string why = string.IsNullOrEmpty(Lift.end_status) ? (ok ? "orbit" : "stopped") : Lift.end_status;
             done++;
+            Fido.Lift.Coasting.HoldWarp = false;
             if (ok) { ok_count++; fails_in_a_row = 0; } else fails_in_a_row++;
             string line = $"{done}: {(ok ? "orbit" : "failed")} - {why}";
             results.Add(line);
