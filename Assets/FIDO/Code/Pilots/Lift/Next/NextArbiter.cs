@@ -38,6 +38,10 @@ namespace Fido.Lift.Next
         public const double BurnInS = 5;            // engines must have given thrust this long first
         public const double DryConfirmS = 2;        // no thrust at a commanded throttle this long = dry
         public const double LossOfControlAbortS = 3; // nose off the airflow this long = stop the run
+        // 2026-12-03 (the user, for a 250 km climb): stage 1 dry short of the target apoapsis - pause,
+        // stage, light the next stage and keep climbing instead of handing over with a low apoapsis
+        public const double RestagePauseS = 2;      // throttle off, flight path held, before staging
+        public const int RestageMaxStagings = 3;    // separator + engine may be separate stages
 
         public Behaviour behaviour = Behaviour.Ignite;
         public string end_status = "";
@@ -49,6 +53,10 @@ namespace Fido.Lift.Next
         double dry_since = -1;
         bool loss_of_control_logged;
         double loc_since = -1;
+        // restage on burnout: -1 = not restaging; else when the pause began / the last stage fired
+        public bool restage_on_dry = true;
+        double restage_ut = -1, restage_fire_ut = -1;
+        int restage_count;
 
         public System.Action<string> log;
 
@@ -63,6 +71,8 @@ namespace Fido.Lift.Next
             dry_since = -1;
             loss_of_control_logged = false;
             loc_since = -1;
+            restage_ut = restage_fire_ut = -1;
+            restage_count = 0;
         }
 
         /// <param name="policyCmd">what the policy asked for this tick (only used while flying)</param>
@@ -109,10 +119,27 @@ namespace Fido.Lift.Next
                 return ArbiterAction.HandOff;
             }
 
+            // Restage in progress: pause with the throttle off, stage, wait for the next stage to light
+            if (restage_ut >= 0)
+            {
+                var r = Restage(obs, body, ctx, policyCmd, out cmd);
+                if (r.HasValue) return r.Value;
+            }
+
             // BurntOut: thrust gone at a commanded throttle after a proper burn-in
             bool burnt_in = first_thrust_ut >= 0 && obs.ut - first_thrust_ut > BurnInS && !obs.landed;
             bool no_thrust = obs.throttle > 0.05 && obs.thrustKN < 0.5;
             dry_since = burnt_in && no_thrust ? (dry_since < 0 ? obs.ut : dry_since) : -1;
+            if (dry_since >= 0 && obs.ut - dry_since > DryConfirmS && !autoStaging && restage_on_dry &&
+                restage_count < RestageMaxStagings && obs.ApKm(body.radius) < (body.targetApR - body.radius) / 1000)
+            {
+                restage_ut = obs.ut; restage_fire_ut = -1; dry_since = -1;
+                log?.Invoke($"[Next] stage dry at {obs.altitude / 1000:n2} km, Ap {obs.ApKm(body.radius):n1} km - " +
+                            $"pause {RestagePauseS:n0} s, stage, continue the ascent");
+                status = "Stage dry - separating";
+                cmd = new AscentCommand(obs.hasPath ? obs.pathDeg : policyCmd.elevationDeg, 0);
+                return ArbiterAction.None;
+            }
             if (dry_since >= 0 && obs.ut - dry_since > DryConfirmS && !autoStaging)
             {
                 // above the atmosphere the coast and circularise can still finish the job
@@ -162,6 +189,55 @@ namespace Fido.Lift.Next
             // Fly: the policy
             status = lossOfControl ? "Loss of control" : "Flying";
             return ArbiterAction.None;
+        }
+
+        /// <summary>One tick of a restage. null = done (the new stage is giving thrust): carry on flying.</summary>
+        ArbiterAction? Restage(in AscentObservation obs, in BodyDescriptor body, in PolicyContext ctx,
+                               AscentCommand policyCmd, out AscentCommand cmd)
+        {
+            double path = obs.hasPath ? obs.pathDeg : policyCmd.elevationDeg;
+            if (restage_fire_ut < 0)
+            {   // the pause: coast along the flight path, engines off, then stage
+                cmd = new AscentCommand(path, 0);
+                if (obs.ut - restage_ut < RestagePauseS) { status = "Stage dry - pause before staging"; return ArbiterAction.None; }
+                restage_fire_ut = obs.ut;
+                restage_count++;
+                status = $"Staging ({restage_count})";
+                log?.Invoke($"[Next] restage: staging ({restage_count} of at most {RestageMaxStagings})");
+                return ArbiterAction.Stage;
+            }
+            // staged: ask for thrust along the flight path and wait for it
+            cmd = new AscentCommand(path, ctx.maxThrottle);
+            if (obs.enginesLit && obs.thrustKN > 0.5)
+            {
+                log?.Invoke($"[Next] restage: next stage lit at {obs.altitude / 1000:n2} km ({obs.thrustKN:n0} kN) - continuing to Ap {(body.targetApR - body.radius) / 1000:n0} km");
+                restage_ut = restage_fire_ut = -1;
+                first_thrust_ut = obs.ut;   // a fresh burn-in before the dry check can trip again
+                dry_since = -1;
+                status = "Next stage lit";
+                cmd = policyCmd;
+                return null;
+            }
+            if (obs.ut - restage_fire_ut <= IgnitionTimeoutS) { status = $"Staging ({restage_count}) - waiting for ignition"; return ArbiterAction.None; }
+            if (restage_count < RestageMaxStagings)
+            {   // nothing lit (the stage held only the separator): stage again straight away
+                restage_fire_ut = obs.ut;
+                restage_count++;
+                status = $"Staging ({restage_count})";
+                log?.Invoke($"[Next] restage: nothing lit - staging again ({restage_count} of at most {RestageMaxStagings})");
+                return ArbiterAction.Stage;
+            }
+            // out of stagings: the old burnout rules
+            restage_ut = restage_fire_ut = -1;
+            bool ap_clear = !body.hasAtmosphere || obs.apR > body.radius + body.atmosphereDepth;
+            cmd = new AscentCommand(path, 0);
+            if (ap_clear)
+            {
+                Enter(Behaviour.BurntOut, obs, "restage lit nothing - Ap above the atmosphere, handing over");
+                status = "Next stage didn't light - hand-off";
+                return ArbiterAction.HandOff;
+            }
+            return End(Behaviour.BurntOut, $"Stage 1 dry and the next stage didn't light: Ap {obs.ApKm(body.radius):n1} km", obs);
         }
 
         void Enter(Behaviour b, in AscentObservation obs, string why)
