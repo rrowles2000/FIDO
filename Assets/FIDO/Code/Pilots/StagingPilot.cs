@@ -179,17 +179,19 @@ namespace Fido.Controller
             }
         }
 
+        public static bool test_old_fuel;       // kztest: worked out even when not auto staging, as before 8 Dec
+
         public bool CheckStaging()
         {
-            // always compute 
-            CalculateVesselStageFuel();
-
+            if (test_old_fuel && !StagingSettings.auto_staging.V) CalculateVesselStageFuel();
             // return true if staging in progress
             if (!StagingSettings.auto_staging.V)
             {
                 is_staging = false;
                 return false;
             }
+
+            CalculateVesselStageFuel();
            
             if (is_staging)
             {

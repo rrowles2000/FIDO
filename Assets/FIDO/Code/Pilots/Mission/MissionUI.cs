@@ -151,6 +151,9 @@ namespace Fido.Mission
             FidoWindow.Instance?.SelectTab(tab);
         }
 
+        float next_refresh;
+        public static bool test_old_refresh;    // kztest: every frame, as before 8 Dec
+
         public override bool onUpdateUI()
         {
             if (!base.onUpdateUI())
@@ -167,7 +170,8 @@ namespace Fido.Mission
                 return true;
             }
 
-            editor.Refresh();
+            // each check writes the whole plan out as text: 5 times a second is enough
+            if (test_old_refresh || UnityEngine.Time.unscaledTime >= next_refresh) { next_refresh = UnityEngine.Time.unscaledTime + 0.2f; editor.Refresh(); }
 
             var step = plan.Current;
             bool running = pilot.isRunning;
