@@ -44,6 +44,7 @@ namespace Fido.UI
         }
 
         readonly Func<Reading> poll;
+        public Func<bool> hidden;   // true = the window is closed: nothing to draw
         State state = State.Idle;
         string last_message;
         float flash_until;
@@ -76,6 +77,7 @@ namespace Fido.UI
 
         void Tick()
         {
+            if (hidden != null && hidden()) return;
             Reading r;
             try { r = poll(); }
             catch { return; }

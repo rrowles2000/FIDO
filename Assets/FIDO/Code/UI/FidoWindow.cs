@@ -145,7 +145,7 @@ namespace Fido.UI
                 L.Log("FidoWindow.Brand: no header-icon element - avatar not shown");
                 return;
             }
-            FidoAvatar.Attach(header_icon, AvatarReading);
+            FidoAvatar.Attach(header_icon, AvatarReading).hidden = () => !IsWindowOpen && !test_every_frame;
         }
 
         /// <summary>The avatar's state: worst status line showing in the open tab, and whether any pilot runs.</summary>
@@ -404,10 +404,32 @@ namespace Fido.UI
                 kv.Value.style.display = kv.Key == pinned_tab ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
+        public static bool test_every_frame, test_open;     // kztest: the page every frame, as before 8 Dec; the window open
+        float next_page; bool page_open; string page_tab;
+
+        // The open tab is redrawn 10 times a second, once a second while the window is closed (some pages also keep their pilot's settings in step).
+        // Docking every frame: its page places the markers in the scene.
+        bool PageDue()
+        {
+            string tab = tab_page.CurrentTabCode;
+            float now = Time.unscaledTime;
+            bool all = test_every_frame || IsWindowOpen != page_open || tab != page_tab || (FidoPlugin.Instance?.pilots_manager.AnyRunning() ?? false) && IsDocking(tab);
+            if (!all && now < next_page) return false;
+            page_open = IsWindowOpen; page_tab = tab; next_page = now + (IsWindowOpen ? 0.1f : 1f);
+            return true;
+        }
+
+        bool IsDocking(string tab)
+        {
+            foreach (var p in all_panels) if (p.code == tab) return p is Fido.Controller.Docks.DockingUI;
+            return false;
+        }
+
         void Update()
         {
             // tab_page isn't wired up until OnUiReload has run - guard rather than NRE on an early frame.
-            tab_page?.Update();
+            if (test_open && !IsWindowOpen) IsWindowOpen = true;
+            if (tab_page != null && PageDue()) tab_page.Update();
             SyncPinnedStatus();
 
             // PointerUpEvent/PointerCaptureOutEvent can fail to reach the resize handle in this
