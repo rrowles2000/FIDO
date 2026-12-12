@@ -5,7 +5,7 @@ using KSP.Sim;
 using KSP.Sim.impl;
 using KTools;
 using UnityEngine;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Lift
 {
@@ -29,7 +29,7 @@ namespace Fido.Lift
     /// </summary>
     public class CircClosedLoop
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Lift.Circ");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Lift.Circ");
 
         public const double MaxPitchSin = 0.6;
         public const double EndDv = 0.3, EndVr = 3.0;

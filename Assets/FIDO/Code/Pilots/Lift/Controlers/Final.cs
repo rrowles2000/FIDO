@@ -10,7 +10,7 @@ using Fido.Controller;
 using Fido.Node;
 using Fido.KSPService;
 using Fido.Landing;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Lift
 {
@@ -21,7 +21,7 @@ namespace Fido.Lift
     // enough, skip" gating: Adjust's trim burn always leaves periapsis low, so there is real work.
     public class FinalCircularize : ExecuteController
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Lift.FinalCircularize");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Lift.FinalCircularize");
 
         LiftSettings lift_settings = null;
         KSPVessel current_vessel;
@@ -56,7 +56,7 @@ namespace Fido.Lift
             // before, and avoids an uncommanded burn while TurnTo reorients toward the node.
             current_vessel.SetThrottle(0);
 
-            PatchedConicsOrbit orbit = current_vessel.VesselComponent.Orbit;
+            IKeplerPatch orbit = current_vessel.VesselComponent.Orbit;
             var body = orbit.referenceBody;
 
             double now = GeneralTools.Current_UT;

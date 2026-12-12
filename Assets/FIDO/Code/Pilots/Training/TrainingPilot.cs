@@ -6,7 +6,7 @@ using KSP.Messages;
 using KSP.Sim.impl;
 using KTools;
 using UnityEngine;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Training
 {
@@ -19,7 +19,7 @@ namespace Fido.Training
     {
         public static TrainingPilot Instance { get; private set; }
 
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Training");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Training");
 
         public Setting<int> flights = new("training.flights", DefaultFlights);
 
@@ -371,13 +371,13 @@ namespace Fido.Training
             static object Get(string name)
             {
                 try { return T()?.GetProperty(name, F)?.GetValue(null); }
-                catch (Exception e) { ReduxLib.ReduxLib.GetLogger("FIDO.Training").LogWarning($"[Training] Kaizen {name}: {e.InnerException?.Message ?? e.Message}"); return null; }
+                catch (Exception e) { SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Training").LogWarning($"[Training] Kaizen {name}: {e.InnerException?.Message ?? e.Message}"); return null; }
             }
 
             static void Call(string name, object arg)
             {
                 try { T()?.GetMethod(name, F)?.Invoke(null, new[] { arg }); }
-                catch (Exception e) { ReduxLib.ReduxLib.GetLogger("FIDO.Training").LogWarning($"[Training] Kaizen {name}: {e.InnerException?.Message ?? e.Message}"); }
+                catch (Exception e) { SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Training").LogWarning($"[Training] Kaizen {name}: {e.InnerException?.Message ?? e.Message}"); }
             }
 
             public static bool Needed() => Get("Needed") is bool b && b;

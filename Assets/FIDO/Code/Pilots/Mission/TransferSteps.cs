@@ -804,7 +804,7 @@ namespace Fido.Mission
             {
                 var trajectory = Vessel?.VesselComponent?.Orbiter?.ManeuverPlanSolver?.ManeuverTrajectory;
                 if (trajectory == null || trajectory.Count == 0 || node == null) return false;
-                var after = trajectory.OfType<PatchedConicsOrbit>().Where(p => p.StartUT >= node.Time - 5).ToList();
+                var after = trajectory.OfType<KSP.Sim.IKeplerPatch>().Where(p => p.StartUT >= node.Time - 5).ToList();
                 if (after.Count == 0) return false;
                 var at = after.FirstOrDefault(p => p.referenceBody?.bodyName == target?.bodyName);
                 if (at == null) return true;
@@ -868,11 +868,11 @@ namespace Fido.Mission
         static bool InSoi(VesselComponent v, CelestialBodyComponent t) => v?.mainBody != null && t != null && v.mainBody.bodyName == t.bodyName;
 
         /// <summary>The patch around the target on the vessel's path as it is now (no nodes), or null.</summary>
-        static PatchedConicsOrbit EncounterPatch(VesselComponent vessel, CelestialBodyComponent target)
+        static KSP.Sim.IKeplerPatch EncounterPatch(VesselComponent vessel, CelestialBodyComponent target)
         {
             var trajectory = vessel?.Orbiter?.PatchedConicSolver?.CurrentTrajectory;
             if (trajectory == null || target == null) return null;
-            return trajectory.OfType<PatchedConicsOrbit>().FirstOrDefault(p => p.referenceBody?.bodyName == target.bodyName);
+            return trajectory.OfType<KSP.Sim.IKeplerPatch>().FirstOrDefault(p => p.referenceBody?.bodyName == target.bodyName);
         }
 
         TransferPlanner.CapturePlan MakePlan()
@@ -882,7 +882,7 @@ namespace Fido.Mission
             if (vessel?.Orbit == null) return new TransferPlanner.CapturePlan { problem = "No vessel" };
             if (target == null) return new TransferPlanner.CapturePlan { problem = $"Unknown target '{step.Get("target")}'" };
             double now = GeneralTools.Current_UT;
-            PatchedConicsOrbit orbit;
+            KSP.Sim.IKeplerPatch orbit;
             double t0;
             if (InSoi(vessel, target))
             {
@@ -1074,11 +1074,11 @@ namespace Fido.Mission
         StepResult Verify()
         {
             if (++frames < 10) return StepResult.Running;
-            PatchedConicsOrbit after = null;
+            KSP.Sim.IKeplerPatch after = null;
             try
             {
                 var trajectory = Vessel?.VesselComponent?.Orbiter?.ManeuverPlanSolver?.ManeuverTrajectory;
-                after = trajectory?.OfType<PatchedConicsOrbit>().FirstOrDefault(p => node != null && p.StartUT >= node.Time - 5);
+                after = trajectory?.OfType<KSP.Sim.IKeplerPatch>().FirstOrDefault(p => node != null && p.StartUT >= node.Time - 5);
             }
             catch (Exception e) { FidoPlugin.logger.LogWarning("[Mission] reading the game's prediction: " + e.Message); }
             bool timed_out = Time.unscaledTime > verify_until;

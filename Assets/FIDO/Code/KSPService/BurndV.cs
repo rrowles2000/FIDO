@@ -3,14 +3,14 @@ using Fido.Controller;
 using KSP.Sim.DeltaV;
 // using KTools.UI;
 using UnityEngine;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.KSPService
 {
     /// Simple class used to compute Burned DV
     public class BurndV : BaseController
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.SettingsFile");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.SettingsFile");
 
         KSPVessel current_vessel;
 

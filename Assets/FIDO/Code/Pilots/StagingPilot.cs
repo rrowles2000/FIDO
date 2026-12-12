@@ -5,7 +5,7 @@ using KTools;
 
 using KSP.Sim.impl;
 using KSP.Sim.ResourceSystem;
-using ReduxLib.Logging;
+using SpaceWarp2.API.Logging;
 
 namespace Fido.Controller
 {
@@ -44,7 +44,7 @@ namespace Fido.Controller
             FidoPilotsMgr.Instance.RegisterPilot("Staging", this);
         } 
     
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.StagingController");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.StagingController");
 
         public bool is_staging = false;
 

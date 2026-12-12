@@ -1,7 +1,7 @@
 using System;
 using KSP.Sim.impl;
 using KSP.Sim.Maneuver;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.KSPService
 {
@@ -20,7 +20,7 @@ namespace Fido.KSPService
     /// </summary>
     public static class Telemetry
     {
-        static readonly ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Telemetry");
+        static readonly ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Telemetry");
 
         public class Burn
         {

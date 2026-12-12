@@ -4,14 +4,14 @@ using KSP.Sim.impl;
 using Fido.Controller.Docks;
 using static Fido.Controller.Docks.DockTools;
 using Fido.Controller.Docks.Pilots;
-using ReduxLib.Logging;
+using SpaceWarp2.API.Logging;
 
 namespace Fido.Controller
 {
     public class DockingPilot : SingleExecuteController
     {
         public static DockingPilot Instance { get; set; }
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.DockingTool");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.DockingTool");
 
         public KSPVessel current_vessel;
         public NamedComponent control_component = null;

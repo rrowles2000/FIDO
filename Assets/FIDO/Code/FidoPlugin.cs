@@ -18,7 +18,7 @@ using Fido.Landing;
 using Fido.Node;
 using Redux.ExtraModTypes;
 using UnityEngine.ResourceManagement.AsyncOperations;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido
 {
@@ -161,44 +161,14 @@ namespace Fido
             // controllerManager.AddController(new WarpController());
             // pilots_manager.AddPilot(new DockingAssist());
 
-            // Load the UI from the asset bundle
-            var myFirstWindowUxml = AssetsLoader.LoadUxml("K2D2_Window.uxml");
-
-            // Create the window options object
-            var windowOptions = new WindowOptions
-            {
-                // The ID of the window. It should be unique to your mod.
-                WindowId = "FIDO",
-                // Redux stable 0.2.8.5: follow the game's UI scale setting (WindowOptions.Default sets this;
-                // an object initializer leaves it false, which selects UitkForKsp2's fixed-scale panel).
-                UseStockScale = true,
-                // The transform of parent game object of the window.
-                // If null, it will be created under the main canvas.
-                Parent = null,
-                // Whether or not the window can be hidden with F2.
-                IsHidingEnabled = true,
-                // Whether to disable game input when typing into text fields.
-                DisableGameInputForTextFields = true,
-                MoveOptions = new MoveOptions
-                {
-                    // Whether or not the window can be moved by dragging.
-                    IsMovingEnabled = false,
-                    // Whether or not the window can only be moved within the screen bounds.
-                    CheckScreenBounds = true
-                }
-            };
-
-            // Create the window
-            var fido_window = Window.Create(windowOptions, myFirstWindowUxml);
-            // Add a controller for the UI to the window's game object
-            main_window = fido_window.gameObject.AddComponent<FidoWindow>();
+            // The window itself is created in OnCampaignLoaded (see there).
 
             // Register Flight AppBar button
             Appbar.RegisterAppButton(
                 SWMetadata.Name,
                 ToolbarFlightButtonID,
                 FidoIcons.Icon,
-                isOpen => main_window.IsWindowOpen = isOpen
+                isOpen => { if (main_window != null) main_window.IsWindowOpen = isOpen; }
             );
 
             // VAB: the mission plan editor
@@ -230,6 +200,57 @@ namespace Fido
             try { FidoSettingsPage.Register(); } catch (System.Exception e) { Debug.LogWarning("[FIDO] settings page: " + e.Message); }
 
             loaded = true;
+        }
+
+        // Since Redux 26w42a a mod's addressable assets only load while the current campaign has the mod
+        // turned on, so the window's UXML can't be loaded at startup. Redux only calls this for campaigns
+        // that use FIDO. The window is kept for later campaigns; the null check also catches it having been destroyed.
+        public override void OnCampaignLoaded()
+        {
+            if (main_window == null)
+                CreateWindow();
+        }
+
+        public override void OnCampaignUnloading()
+        {
+            if (main_window != null)
+                main_window.IsWindowOpen = false;
+        }
+
+        void CreateWindow()
+        {
+            var window_uxml = AssetsLoader.LoadUxml("K2D2_Window.uxml");
+            if (window_uxml == null)
+                return;
+
+            // Create the window options object
+            var windowOptions = new WindowOptions
+            {
+                // The ID of the window. It should be unique to your mod.
+                WindowId = "FIDO",
+                // Redux stable 0.2.8.5: follow the game's UI scale setting (WindowOptions.Default sets this;
+                // an object initializer leaves it false, which selects UitkForKsp2's fixed-scale panel).
+                UseStockScale = true,
+                // The transform of parent game object of the window.
+                // If null, it will be created under the main canvas.
+                Parent = null,
+                // Whether or not the window can be hidden with F2.
+                IsHidingEnabled = true,
+                // Whether to disable game input when typing into text fields.
+                DisableGameInputForTextFields = true,
+                MoveOptions = new MoveOptions
+                {
+                    // Whether or not the window can be moved by dragging.
+                    IsMovingEnabled = false,
+                    // Whether or not the window can only be moved within the screen bounds.
+                    CheckScreenBounds = true
+                }
+            };
+
+            // Create the window
+            var fido_window = Window.Create(windowOptions, window_uxml);
+            // Add a controller for the UI to the window's game object
+            main_window = fido_window.gameObject.AddComponent<FidoWindow>();
         }
 
         public override void OnPostInitialized()
@@ -276,6 +297,8 @@ namespace Fido
 
         void Update()
         {
+            // Campaigns can leave FIDO turned off (Redux 26w42a); nothing runs in one that doesn't use it.
+            if (!Enabled) return;
             // main_ui?.Update();
 
             Debug.developerConsoleVisible = false;
@@ -298,7 +321,7 @@ namespace Fido
             if (ValidScene())
             {
                 // Debug.developerConsoleVisible = false;
-                if (Input.GetKey(KeyCode.LeftAlt) && Input.GetKeyDown(KeyCode.O))
+                if (main_window != null && Input.GetKey(KeyCode.LeftAlt) && Input.GetKeyDown(KeyCode.O))
                     main_window.IsWindowOpen = !main_window.IsWindowOpen;
 
                 StagingPilot.Instance.Update();

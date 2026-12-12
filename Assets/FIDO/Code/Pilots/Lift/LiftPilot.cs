@@ -3,7 +3,7 @@ using Fido.KSPService;
 using KTools;
 using Fido.Controller;
 using Fido.Node;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Lift
 {
@@ -19,7 +19,7 @@ namespace Fido.Lift
             Circularize
         }
 
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Lift");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Lift");
 
         public static LiftPilot Instance { get; set; }
 

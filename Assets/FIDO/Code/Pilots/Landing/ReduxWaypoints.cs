@@ -29,7 +29,7 @@ namespace Fido.Landing
 
     public static class ReduxWaypoints
     {
-        const string manager_type_name = "Redux.UI.Waypoints.PlayerWaypointManager, Assembly-CSharp";
+        const string manager_type_name = "Redux.UI.Waypoints.PlayerWaypointManager, Ksp2Redux"; // beta 0.2.9: moved from Assembly-CSharp
 
         static Type _manager_type;
         static bool _type_lookup_failed;
@@ -40,7 +40,7 @@ namespace Fido.Landing
             {
                 if (_manager_type == null && !_type_lookup_failed)
                 {
-                    _manager_type = Type.GetType(manager_type_name);
+                    _manager_type = Type.GetType(manager_type_name) ?? Type.GetType("Redux.UI.Waypoints.PlayerWaypointManager, Assembly-CSharp");
                     if (_manager_type == null)
                         _type_lookup_failed = true;
                 }

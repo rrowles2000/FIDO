@@ -11,7 +11,7 @@ using Fido.Node;
 using Fido.KSPService;
 using Fido.Landing;
 using Fido.Lift.Stage1;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Lift
 {
@@ -21,7 +21,7 @@ namespace Fido.Lift
     // marked separator has fired. Does nothing unless disposal mode is on.
     public class Stage1Burn : ExecuteController
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Lift.Stage1Burn");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Lift.Stage1Burn");
         LiftSettings lift_settings;
         KSPVessel current_vessel;
         LiftPilot lift;
@@ -117,7 +117,7 @@ namespace Fido.Lift
         void CreateNode()
         {
             var vessel = current_vessel.VesselComponent;
-            PatchedConicsOrbit orbit = vessel.Orbit;
+            KSP.Sim.IKeplerPatch orbit = vessel.Orbit;
             var body = orbit.referenceBody;
             double now = GeneralTools.Current_UT;
             Vector3d r_now = orbit.GetRelativePositionAtUTZup(now);
@@ -217,7 +217,7 @@ namespace Fido.Lift
         // Prograde and normal (Zup orbit-normal r x v) parts of the apoapsis node that leave the
         // horizontal velocity at |v_h| + dv in the target plane's direction at that point. False
         // when there is nothing to correct (no launch latitude, within the deadband).
-        bool PlaneCorrection(PatchedConicsOrbit orbit, CelestialBodyComponent body, double ut, double dv,
+        bool PlaneCorrection(KSP.Sim.IKeplerPatch orbit, CelestialBodyComponent body, double ut, double dv,
                              out double prograde, out double normal_zup, out double turn_deg)
         {
             prograde = dv; normal_zup = 0; turn_deg = 0;
@@ -266,7 +266,7 @@ namespace Fido.Lift
             var solver = current_vessel?.VesselComponent?.Orbiter?.ManeuverPlanSolver;
             var trajectory = solver?.ManeuverTrajectory;
             if (trajectory == null || trajectory.Count == 0 || node == null) return null;
-            var patch = trajectory.OfType<PatchedConicsOrbit>()
+            var patch = trajectory.OfType<KSP.Sim.IKeplerPatch>()
                 .Where(p => p.StartUT >= node.Time - 5)
                 .OrderBy(p => p.StartUT)
                 .FirstOrDefault();

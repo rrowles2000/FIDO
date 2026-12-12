@@ -9,14 +9,14 @@ using Fido.UI;
 using Fido.Controller;
 
 using KTools;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Landing
 {
     /// apply the wanted speed in the good direction
     public class TouchDown : ExecuteController
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.TouchDown");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.TouchDown");
 
         public bool gravity_compensation;
         public float max_speed = 0;

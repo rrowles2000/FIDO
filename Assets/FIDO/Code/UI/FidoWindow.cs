@@ -20,8 +20,11 @@ namespace Fido.UI
         // RegisterUIReloadCallback instead, which fires once immediately (the UI is already loaded
         // synchronously by the time Create returns) and again on any later live UI reload. Same
         // pattern KerbalAutopilot's MainAppWindow.cs uses for this Redux API.
-        // Redux stable 0.2.8.5: Window.Create returns a UIDocument (PanelRenderer is a 0.2.9 / Unity 6000.5+ type).
-        private UIDocument _panel;
+        // Redux beta 0.2.9 (Unity 6000.6): Window.Create returns a PanelRenderer again (stable 0.2.8.5 had a UIDocument).
+        private PanelRenderer _panel;
+
+        /// <summary>The window's root element (null until the UI has loaded).</summary>
+        public VisualElement RootElement => _rootElement;
 
         // The elements of the window that we need to access
         private VisualElement _rootElement;
@@ -95,19 +98,17 @@ namespace Fido.UI
             L.Log("FidoWindow.OnEnable running");
             Instance = this;
 
-            _panel = GetComponent<UIDocument>();
+            _panel = GetComponent<PanelRenderer>();
             if (_panel == null)
             {
-                L.Log("FidoWindow.OnEnable: GetComponent<UIDocument>() returned null - the window's " +
-                      "GameObject doesn't have a UIDocument component. This should not happen given how " +
+                L.Log("FidoWindow.OnEnable: GetComponent<PanelRenderer>() returned null - the window's " +
+                      "GameObject doesn't have a PanelRenderer component. This should not happen given how " +
                       "Window.Create() is used in FidoPlugin.cs - if you see this, something upstream " +
                       "changed how the window GameObject is constructed.");
                 return;
             }
 
-            // No UI-reload callback on stable; Window.Create has already built the tree.
-            if (_panel.rootVisualElement != null && _panel.rootVisualElement.childCount > 0)
-                OnUiReload(_panel, _panel.rootVisualElement);
+            _panel.RegisterUIReloadCallback(OnUiReload);
 
             // RegisterUIReloadCallback should invoke OnUiReload synchronously here; log explicitly
             // if it didn't, rather than leaving it to be inferred from nothing happening.
@@ -172,7 +173,7 @@ namespace Fido.UI
             return r;
         }
 
-        private void OnUiReload(UIDocument panel, VisualElement root)
+        private void OnUiReload(PanelRenderer panel, VisualElement root)
         {
             L.Log("FidoWindow.OnUiReload running");
 

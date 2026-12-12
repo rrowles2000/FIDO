@@ -12,7 +12,7 @@ using Fido.UI;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Fido.Controller;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Node
 {
@@ -42,7 +42,7 @@ namespace Fido.Node
 
     public class BurnManeuver : ExecuteController
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.BurnManeuver");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.BurnManeuver");
 
         BurndV burn_dV = new BurndV();
         KSPVessel current_vessel;

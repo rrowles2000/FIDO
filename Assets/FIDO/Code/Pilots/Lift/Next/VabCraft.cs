@@ -6,7 +6,7 @@ using KSP.Game;
 using KSP.Messages;
 using KSP.Sim.DeltaV;
 using UnityEngine;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Lift.Next
 {
@@ -24,7 +24,7 @@ namespace Fido.Lift.Next
     /// </summary>
     public static class VabCraft
     {
-        static readonly ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.VabCraft");
+        static readonly ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.VabCraft");
         public const double LaunchAltitudeM = 70;
 
         static bool subscribed;

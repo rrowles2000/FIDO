@@ -6,7 +6,7 @@ using KSP.Game;
 using KSP.Modules;
 using KSP.Sim.impl;
 using KSP.Sim.ResourceSystem;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Constellation
 {
@@ -40,7 +40,7 @@ namespace Fido.Constellation
     /// </summary>
     public static class ConstellationVessel
     {
-        static ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Constellation");
+        static ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Constellation");
 
         static GameInstance Game => GameManager.Instance?.Game;
 
@@ -226,7 +226,7 @@ namespace Fido.Constellation
                         if (remaining <= 1e-9) break;
                         var c = sink.PartResourceContainer;
                         if (c == null || c.GetResourceCapacityUnits(data.ResourceID) <= 0) continue;
-                        double room = c.GetResourceEmptyUnits(data.ResourceID);
+                        double room = c.GetResourceEmptyUnits(data.ResourceID, false);
                         if (room <= 0) continue;
                         double take = Math.Min(room, remaining);
                         double removed = container.RemoveResourceUnits(data.ResourceID, take);

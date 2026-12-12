@@ -33,7 +33,7 @@ namespace Fido.Landing
 
         // Longitude (degrees) of the vessel's position at UT, using the same Zup->Yup swap and
         // body-relative Position construction as compute_real_collision(). "Raw" - see above.
-        public static double GetLongitudeAtUT(PatchedConicsOrbit orbit, CelestialBodyComponent body, double UT)
+        public static double GetLongitudeAtUT(KSP.Sim.IKeplerPatch orbit, CelestialBodyComponent body, double UT)
         {
             return RawLongitudeOfPosition(body, orbit.GetRelativePositionAtUTZup(UT));
         }
@@ -385,7 +385,7 @@ namespace Fido.Landing
         // toward the nearest usable candidate instead.
         const double distance_penalty_per_second = 0.2;
 
-        public static bool FindBestDeorbitBurn(PatchedConicsOrbit orbit, CelestialBodyComponent body,
+        public static bool FindBestDeorbitBurn(KSP.Sim.IKeplerPatch orbit, CelestialBodyComponent body,
             double searchStartUT, double searchDuration, double targetPeriapsisRadius,
             double targetLatitudeDeg, double targetLongitudeDeg, double maxPlaneTrimDv,
             out double bestUT, out double bestDeltaV, out double bestNormalDeltaV,
@@ -618,7 +618,7 @@ namespace Fido.Landing
             return true;
         }
 
-        static bool TryEvaluateCandidate(PatchedConicsOrbit orbit, CelestialBodyComponent body, double candidateUT,
+        static bool TryEvaluateCandidate(KSP.Sim.IKeplerPatch orbit, CelestialBodyComponent body, double candidateUT,
             double targetPeriapsisRadius, double targetLatitudeDeg, double targetLongitudeDeg, double dvNormal,
             out double dv, out double lon, out double lat, out double errorM, out double impactUT)
         {

@@ -1,7 +1,7 @@
 ﻿using System;
 using Fido.KSPService;
 using Fido.sources.Models;
-using ReduxLib.Logging;
+using SpaceWarp2.API.Logging;
 
 namespace Fido.sources.KSPService
 {

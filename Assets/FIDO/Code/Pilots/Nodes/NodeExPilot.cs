@@ -11,13 +11,13 @@ using KTools;
 // using KTools.UI;
 // using Fido.InfosPages;
 using UnityEngine;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Node
 {
     public class NodeExPilot : Pilot
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.NodeExecute");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.NodeExecute");
         BurndV burn_time_probe;
         string burn_time_logged;
 
@@ -288,7 +288,7 @@ namespace Fido.Node
 
             maneuver_creator.Update();
 
-            PatchedConicsOrbit orbit = current_vessel.VesselComponent.Orbit;
+            IKeplerPatch orbit = current_vessel.VesselComponent.Orbit;
             var body = orbit.referenceBody;
 
             double now = GeneralTools.Current_UT;

@@ -6,13 +6,13 @@ using KTools;
 // using KTools.UI;
 using Fido.Controller;
 using Fido.Node;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Landing
 {
     public class LandingPilot : Pilot
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.LandingController");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.LandingController");
 
         // Atmo/Vacuum profile split - see LandingSettings.cs's class comment. Two independent
         // instances, each backed by its own settings file (fido_landing_atmo.json /
@@ -273,7 +273,7 @@ namespace Fido.Landing
             // vessel, not just PatchedConicsOrbit, so a hard cast throws InvalidCastException.
             // GetOrbitalVelocityAtUTZup is on IOrbit (which PatchedConicsOrbit extends), so no concrete
             // cast is needed here.
-            PatchedConicsOrbit orbit = current_vessel.VesselComponent.Orbit;
+            IKeplerPatch orbit = current_vessel.VesselComponent.Orbit;
 
             collision_detected = compute_real_collision();
             speed_collision = orbit.GetOrbitalVelocityAtUTZup(adjusted_collision_UT).magnitude;
@@ -345,7 +345,7 @@ namespace Fido.Landing
                 var current_vessel = FidoPlugin.Instance.current_vessel;
                 if (current_vessel != null)
                 {
-                    PatchedConicsOrbit startBurn_orbit = current_vessel.VesselComponent.Orbit;
+                    IKeplerPatch startBurn_orbit = current_vessel.VesselComponent.Orbit;
                     var startBurn_body = startBurn_orbit.referenceBody;
                     double startBurn_now = GeneralTools.Current_UT;
                     Vector3d startBurn_r0 = startBurn_orbit.GetRelativePositionAtUTZup(startBurn_now);
@@ -391,7 +391,7 @@ namespace Fido.Landing
             //     about axis order.
             //  2. That swapped vector needs to be paired with
             //     body.SimulationObject.transform.celestialFrame, not body.coordinateSystem.
-            PatchedConicsOrbit orbit = current_vessel.VesselComponent.Orbit;
+            IKeplerPatch orbit = current_vessel.VesselComponent.Orbit;
             var body = orbit.referenceBody;
             double current_time_ut = GeneralTools.Game.UniverseModel.UniverseTime;
             // Coarse step for the initial forward walk below, and the starting half-step size for

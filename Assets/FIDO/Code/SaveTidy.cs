@@ -7,7 +7,7 @@ using KSP.Game;
 using KSP.Sim;
 using UnityEngine;
 using UnityEngine.UI;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Saves
 {
@@ -21,7 +21,7 @@ namespace Fido.Saves
     /// </summary>
     public static class SaveTidy
     {
-        static readonly ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.SaveTidy");
+        static readonly ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.SaveTidy");
 
         public static void Apply(Harmony harmony)
         {
@@ -169,8 +169,11 @@ namespace Fido.Saves
 
             string SelectedFolder()
             {
-                var path = menu.CurrentSelectedTileEntry?.FileInfo?.Info.FilePath;
-                return string.IsNullOrEmpty(path) ? null : Path.GetDirectoryName(path);
+                // Redux beta: the campaign list is a view model (CampaignMenu._campaignList.Selected, row.FolderPath = campaign folder)
+                var list = AccessTools.Field(typeof(CampaignMenu), "_campaignList")?.GetValue(menu);
+                var selected = list == null ? null : AccessTools.Property(list.GetType(), "Selected")?.GetValue(list) as Redux.UI.MainMenu.CampaignSelection.CampaignRowViewModel;
+                var folder = selected?.FolderPath;
+                return string.IsNullOrEmpty(folder) ? null : folder;
             }
 
             void OnClick()

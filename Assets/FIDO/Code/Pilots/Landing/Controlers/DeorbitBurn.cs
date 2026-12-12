@@ -8,7 +8,7 @@ using Fido.UI;
 using Fido.Controller;
 using Fido.KSPService;
 using Fido.Node;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Landing
 {
@@ -27,7 +27,7 @@ namespace Fido.Landing
     // without touching NodeExPilot at all.
     public class DeorbitBurn : ExecuteController
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.DeorbitBurn");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.DeorbitBurn");
 
         public enum Mode
         {
@@ -96,7 +96,7 @@ namespace Fido.Landing
                 return;
             }
 
-            PatchedConicsOrbit orbit = current_vessel.VesselComponent.Orbit;
+            IKeplerPatch orbit = current_vessel.VesselComponent.Orbit;
             var body = orbit.referenceBody;
 
             double now = GeneralTools.Current_UT;

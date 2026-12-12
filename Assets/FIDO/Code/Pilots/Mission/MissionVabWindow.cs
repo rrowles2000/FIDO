@@ -136,7 +136,7 @@ namespace Fido.Mission
         void BorrowStyles()
         {
             if (styled) return;
-            var main = Fido.UI.FidoWindow.Instance?.GetComponent<UIDocument>()?.rootVisualElement;
+            var main = Fido.UI.FidoWindow.Instance?.RootElement;
             if (main == null) return;
             var sheets = new List<StyleSheet>();
             foreach (var el in main.Query<VisualElement>().ToList().Prepend(main))

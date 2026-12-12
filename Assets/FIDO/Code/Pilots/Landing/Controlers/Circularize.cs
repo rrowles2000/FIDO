@@ -7,7 +7,7 @@ using Fido.UI;
 using Fido.Controller;
 using Fido.KSPService;
 using Fido.Node;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Landing
 {
@@ -28,7 +28,7 @@ namespace Fido.Landing
     // own Apoapsis/Periapsis properties (see LandingTargeting.OrbitalElementsFromStateVectors).
     public class Circularize : ExecuteController
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Circularize");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Circularize");
 
         public enum Mode { Turn, Warp, Burn }
         public Mode mode = Mode.Turn;
@@ -62,7 +62,7 @@ namespace Fido.Landing
             if (current_vessel == null)
                 return OrbitCheck.NoVessel;
 
-            PatchedConicsOrbit orbit = current_vessel.VesselComponent.Orbit;
+            IKeplerPatch orbit = current_vessel.VesselComponent.Orbit;
             var body = orbit.referenceBody;
 
             double now = GeneralTools.Current_UT;
@@ -110,7 +110,7 @@ namespace Fido.Landing
                 return;
             }
 
-            PatchedConicsOrbit orbit = current_vessel.VesselComponent.Orbit;
+            IKeplerPatch orbit = current_vessel.VesselComponent.Orbit;
             var body = orbit.referenceBody;
 
             double now = GeneralTools.Current_UT;

@@ -4,7 +4,7 @@ using KTools;
 using UnityEngine.UIElements;
 using Fido.UI;
 using Fido.Controller;
-using ReduxLib.Logging;
+using SpaceWarp2.API.Logging;
 
 
 namespace Fido.Node
@@ -30,7 +30,7 @@ namespace Fido.Node
 
     public class WarpTo : ExecuteController
     {
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Controller.WarpTo");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Controller.WarpTo");
 
         int wanted_warp_index = 0;
         ManeuverNodeData maneuver = null;

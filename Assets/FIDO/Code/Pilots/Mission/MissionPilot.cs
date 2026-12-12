@@ -5,7 +5,7 @@ using Fido.Controller;
 using KSP.Game;
 using KSP.Sim.impl;
 using KTools;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Mission
 {
@@ -18,7 +18,7 @@ namespace Fido.Mission
     {
         public static MissionPilot Instance { get; private set; }
 
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Mission");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Mission");
 
         public MissionPlanData plan;
         PlanHolder holder;

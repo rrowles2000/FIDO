@@ -5,7 +5,7 @@ using Fido.KSPService;
 using KSP.Sim;
 // using KTools.UI;
 using KTools;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 // using KSP.Tools;
 // using KSP.UI.Binding;
@@ -44,7 +44,7 @@ namespace Fido.Controller
 
         DroneSettings settings = new DroneSettings();
 
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.DroneController");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.DroneController");
 
         public SASMode sas_mode = SASMode.SurfaceUp;
         public enum SASMode { Locked, SurfaceUp, KillHSpeed }

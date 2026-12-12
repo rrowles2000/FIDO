@@ -4,7 +4,7 @@ using System.IO;
 using System.Reflection;
 using Fido.Lift.Stage1;
 using Newtonsoft.Json;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Lift.Next
 {
@@ -34,7 +34,7 @@ namespace Fido.Lift.Next
     /// </summary>
     public static class CraftMemory
     {
-        static readonly ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.CraftMemory");
+        static readonly ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.CraftMemory");
 
         public const double CapFraction = 0.7, RelaxFactor = 1.10, MinCapKPa = 8;
         public const double BandBelow = 0.2, BandAbove = 0.3;

@@ -9,7 +9,7 @@ using KTools;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Fido.UI;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Lift.Next
 {
@@ -46,7 +46,7 @@ namespace Fido.Lift.Next
         public const int MaxCatchUpTicks = 3;
         public const double LogPeriodS = 1.0;     // [Next] telemetry line
 
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Ascent.Next");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Ascent.Next");
 
         readonly LiftPilot lift;
         readonly LiftSettings settings;
@@ -829,7 +829,7 @@ namespace Fido.Lift.Next
             var vessel = current_vessel?.VesselComponent;
             if (vessel == null) return;
 
-            PatchedConicsOrbit orbit = vessel.Orbit;
+            IKeplerPatch orbit = vessel.Orbit;
             ap_km = (float)(orbit.Apoapsis - orbit.referenceBody.radius) / 1000;
             current_altitude_km = (float)(current_vessel.GetSeaAltitude() / 1000);
 

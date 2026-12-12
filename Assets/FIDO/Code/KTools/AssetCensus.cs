@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Profiling;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace KTools
 {
@@ -22,7 +22,7 @@ namespace KTools
     /// </summary>
     public static class AssetCensus
     {
-        static readonly ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Census");
+        static readonly ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Census");
 
         public class Snapshot
         {

@@ -11,7 +11,7 @@ using KSP.Sim.Maneuver;
 using KTools;
 using KSP2FlightAssistant.MathLibrary;
 using UnityEngine;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Constellation
 {
@@ -43,7 +43,7 @@ namespace Fido.Constellation
     {
         public static ConstellationPilot Instance { get; private set; }
 
-        public ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.Constellation");
+        public ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.Constellation");
 
         public ConstellationSettings settings = new();
 
@@ -137,7 +137,7 @@ namespace Fido.Constellation
                 if (c == null) continue;
                 foreach (var d in c.GetAllResourcesContainedData())
                     if (d.ResourceID != ec)
-                        mass += c.GetResourceStoredMass(d.ResourceID);
+                        mass += db.GetResourceMass(d.ResourceID, c.GetResourceStoredUnits(d.ResourceID));
             }
             return mass;
         }
@@ -797,7 +797,7 @@ namespace Fido.Constellation
             var trajectory = solver?.ManeuverTrajectory;
             if (trajectory == null || trajectory.Count == 0) return null; // not solved yet
             // the post-burn orbit is the patch that begins at the node
-            var patch = trajectory.OfType<PatchedConicsOrbit>()
+            var patch = trajectory.OfType<KSP.Sim.IKeplerPatch>()
                 .Where(p => p.StartUT >= node_UT - 5)
                 .OrderBy(p => p.StartUT)
                 .FirstOrDefault();

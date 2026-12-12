@@ -5,7 +5,7 @@ using System.Reflection;
 using Fido.Lift.Stage1;
 using KSP.Sim;
 using Newtonsoft.Json;
-using ILogger = ReduxLib.Logging.ILogger;
+using ILogger = SpaceWarp2.API.Logging.ILogger;
 
 namespace Fido.Lift.Next
 {
@@ -19,7 +19,7 @@ namespace Fido.Lift.Next
     /// </summary>
     public static class ModelExport
     {
-        static readonly ILogger logger = ReduxLib.ReduxLib.GetLogger("FIDO.ModelExport");
+        static readonly ILogger logger = SpaceWarp2.API.Logging.LogManager.GetLogger("FIDO.ModelExport");
         const int Keep = 60;
 
         static string Dir => Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? ".", "fido_models");
